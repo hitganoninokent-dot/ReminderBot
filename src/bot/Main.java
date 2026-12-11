@@ -15,9 +15,16 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,108 +34,126 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-class Main {
-    private static final String GRAPH_API_VERSION = "v27.0";
+public class Main {
     private static final DateTimeFormatter HM_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final SecureRandom RANDOM = new SecureRandom();
 
-    // Maps sessionId -> student's PSID (or fbUserId if logged in via web before messaging)
+    // Set from env at startup
+    private static String graphVersion = "v23.0";
+    private static boolean cookieSecure = false;
+    private static String googleClientId = "";
+    private static String googleClientSecret = "";
+    private static byte[] stateKey = new byte[0];
+
+    // sessionId -> student's account key (Messenger PSID, or fb_/student_ fallback)
     private static final Map<String, String> accountKeyBySession = new ConcurrentHashMap<>();
-    // Tracks latest Messenger PSID seen on webhook so auto-reminders reach Messenger
+    // OAuth "state" -> sessionId
+    private static final Map<String, String> sessionByOauthState = new ConcurrentHashMap<>();
+    // One-time code sent in Messenger -> PSID (so the website knows which student is logging in)
+    private static final Map<String, String> psidByLinkCode = new ConcurrentHashMap<>();
     private static volatile String latestMessengerPsid = "";
 
-    static void main() throws Exception {
+    public static void main(String[] args) throws Exception {
         Map<String, String> env = loadDotEnv(Path.of(".env"));
 
         int port = Integer.parseInt(getEnv(env, "PORT", "8080"));
-        String publicBaseUrl = getEnv(env, "PUBLIC_BASE_URL", "http://localhost:" + port);
+        String publicBaseUrl = stripTrailingSlash(getEnv(env, "PUBLIC_BASE_URL", "http://localhost:" + port));
+        cookieSecure = publicBaseUrl.startsWith("https://");
+        graphVersion = getEnv(env, "GRAPH_API_VERSION", "v23.0");
+        ZoneId zone = ZoneId.of(getEnv(env, "TIMEZONE", "Asia/Manila"));
+        Path dataDir = Path.of(getEnv(env, "DATA_DIR", "."));
 
-        String googleClientId = getEnv(env, "GOOGLE_CLIENT_ID", "");
-        String googleClientSecret = getEnv(env, "GOOGLE_CLIENT_SECRET", "");
-        String googleRedirectUri = getEnv(
-                env,
-                "GOOGLE_REDIRECT_URI",
-                publicBaseUrl + "/auth/google/callback"
-        );
+        googleClientId = getEnv(env, "GOOGLE_CLIENT_ID", "");
+        googleClientSecret = getEnv(env, "GOOGLE_CLIENT_SECRET", "");
+        String googleRedirectUri = getEnv(env, "GOOGLE_REDIRECT_URI", publicBaseUrl + "/auth/google/callback");
 
         String facebookAppId = getEnv(env, "FACEBOOK_APP_ID", "");
         String facebookAppSecret = getEnv(env, "FACEBOOK_APP_SECRET", "");
-        String facebookRedirectUri = getEnv(
-                env,
-                "FACEBOOK_REDIRECT_URI",
-                publicBaseUrl + "/auth/facebook/callback"
-        );
+        String facebookRedirectUri = getEnv(env, "FACEBOOK_REDIRECT_URI", publicBaseUrl + "/auth/facebook/callback");
 
         String messengerPageToken = getEnv(env, "MESSENGER_PAGE_ACCESS_TOKEN", "");
         String messengerVerifyToken = getEnv(env, "MESSENGER_VERIFY_TOKEN", "");
+        // Key used to sign OAuth "state" so logins survive server restarts
+        stateKey = getEnv(env, "STATE_SECRET",
+                facebookAppSecret + "|" + googleClientSecret + "|remindbot").getBytes(StandardCharsets.UTF_8);
 
-        LinkStore linkStore = new LinkStore(Path.of("student_links.json"));
+        LinkStore linkStore = new LinkStore(dataDir.resolve("student_links.json"));
 
         try (HttpClient httpClient = HttpClient.newHttpClient()) {
             ClassroomService classroomService = new ClassroomService(httpClient);
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
-            // Checks every 10s so each student's exact HH:mm reminder fires automatically even with no reply
+            // Checks every 10s so each student's HH:mm reminder fires automatically
             scheduler.scheduleAtFixedRate(() -> {
-                if (messengerPageToken.isBlank()) {
-                    return;
-                }
-                LocalDate today = LocalDate.now();
-                String todayStr = today.toString();
-                LocalTime nowTime = LocalTime.now().withSecond(0).withNano(0);
+                try {
+                    if (messengerPageToken.isBlank()) {
+                        return;
+                    }
+                    String todayStr = LocalDate.now(zone).toString();
+                    LocalTime nowTime = LocalTime.now(zone).withSecond(0).withNano(0);
 
-                for (StudentLink link : linkStore.allLinks()) {
-                    if (link.getGoogleAccessToken() == null || link.getGoogleAccessToken().isBlank()) {
-                        continue;
-                    }
-                    if (todayStr.equals(link.getLastSentDate())) {
-                        continue;
-                    }
-                    LocalTime scheduled = link.parsedReminderTime().withSecond(0).withNano(0);
-                    if (!nowTime.isBefore(scheduled)) {
+                    for (StudentLink link : linkStore.allLinks()) {
+                        if (!link.hasGoogle()) continue;
+                        if (todayStr.equals(link.getLastSentDate())) continue;
+
+                        LocalTime scheduled = link.parsedReminderTime().withSecond(0).withNano(0);
+                        if (nowTime.isBefore(scheduled)) continue;
+
                         String targetPsid = link.getPsid();
-                        if (targetPsid == null || targetPsid.isBlank() || targetPsid.startsWith("fb_")) {
+                        if (targetPsid == null || targetPsid.isBlank()
+                                || targetPsid.startsWith("fb_") || targetPsid.startsWith("student_")) {
                             targetPsid = latestMessengerPsid;
                         }
-                        if (targetPsid == null || targetPsid.isBlank()) {
-                            continue;
-                        }
+                        if (targetPsid == null || targetPsid.isBlank()) continue;
+
                         try {
-                            System.out.println("[Exact Time Reminder] Sending to PSID " + targetPsid
-                                    + " at set time " + link.getReminderTime());
-                            String msg = classroomService.getNextDeadlineAfterNewestTurnedIn(
-                                    link.getGoogleAccessToken(), "⏰ "
-                            );
+                            System.out.println("[Reminder] Sending to " + targetPsid + " at " + link.getReminderTime());
+                            String token = freshGoogleToken(httpClient, linkStore, link);
+                            String msg = classroomService.getNextDeadlineAfterNewestTurnedIn(token, "⏰ ");
                             sendMessengerText(httpClient, messengerPageToken, targetPsid, msg);
                             linkStore.markSentToday(link.getPsid(), todayStr);
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
+                            return;
                         } catch (Exception e) {
-                            System.err.println("[Exact Time Reminder] Error: " + e.getMessage());
+                            System.err.println("[Reminder] Error: " + e.getMessage());
                         }
                     }
+                } catch (Throwable t) {
+                    // Never let an exception kill the scheduler
+                    System.err.println("[Scheduler] Unexpected error: " + t);
                 }
             }, 5, 10, TimeUnit.SECONDS);
 
-            HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
+            HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
 
-            // Simple student login page: Facebook login + Google login + Reminder time
-            server.createContext("/", exchange -> {
-                Map<String, String> cookies = parseCookies(exchange);
-                String sessionId = cookies.get("sid");
-                if (sessionId == null || sessionId.isBlank()) {
-                    sessionId = "sess_" + System.nanoTime();
-                    exchange.getResponseHeaders().add("Set-Cookie",
-                            "sid=" + urlEncode(sessionId) + "; Path=/; HttpOnly; SameSite=Lax");
+            // Health check (used by hosting platforms)
+            server.createContext("/health", exchange ->
+                    sendText(exchange, 200, "text/plain; charset=UTF-8", "ok"));
+
+            // Messenger "login" button link -> binds this browser session to the student's PSID
+            server.createContext("/link", exchange -> {
+                String code = parseQuery(exchange.getRequestURI().getRawQuery()).get("c");
+                String psid = (code == null) ? null : psidByLinkCode.remove(code);
+                if (psid == null) {
+                    sendText(exchange, 400, "text/plain; charset=UTF-8",
+                            "This link is invalid or already used. Message the page \"login\" again to get a new one.");
+                    return;
                 }
+                String sessionId = getOrCreateSession(exchange);
+                accountKeyBySession.put(sessionId, psid);
+                linkStore.getOrCreate(psid);
+                redirect(exchange, "/");
+            });
 
-                String accountKey = resolveAccountKey(cookies, sessionId);
+            // Student login page
+            server.createContext("/", exchange -> {
+                String sessionId = getOrCreateSession(exchange);
+                String accountKey = accountKeyBySession.get(sessionId);
                 StudentLink link = (accountKey != null) ? linkStore.get(accountKey) : null;
 
-                boolean fbConnected = "1".equals(cookies.get("fb_ok"))
-                        || (accountKey != null && !accountKey.isBlank() && !accountKey.startsWith("student_"));
-                boolean googleConnected = link != null
-                        && link.getGoogleAccessToken() != null
-                        && !link.getGoogleAccessToken().isBlank();
+                boolean fbConnected = accountKey != null && !accountKey.isBlank();
+                boolean googleConnected = link != null && link.hasGoogle();
                 String currentTime = (link != null) ? link.getReminderTime() : "16:45";
 
                 String savedFlag = parseQuery(exchange.getRequestURI().getRawQuery()).get("saved");
@@ -219,27 +244,24 @@ class Main {
                 sendText(exchange, 200, "text/html; charset=UTF-8", html);
             });
 
-            // Start Facebook Login OAuth
+            // Start Facebook Login
             server.createContext("/auth/facebook", exchange -> {
                 if (facebookAppId.isBlank()) {
-                    sendText(exchange, 400, "text/plain; charset=UTF-8", "Missing FACEBOOK_APP_ID in .env");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "Missing FACEBOOK_APP_ID");
                     return;
                 }
                 String sessionId = getOrCreateSession(exchange);
-                String state = "fb:" + sessionId + ":" + System.nanoTime();
+                String state = signState("fb", sessionId);
 
-                String authUrl = "https://www.facebook.com/" + GRAPH_API_VERSION + "/dialog/oauth"
+                String authUrl = "https://www.facebook.com/" + graphVersion + "/dialog/oauth"
                         + "?client_id=" + urlEncode(facebookAppId)
                         + "&redirect_uri=" + urlEncode(facebookRedirectUri)
                         + "&state=" + urlEncode(state)
                         + "&scope=" + urlEncode("public_profile");
-
-                exchange.getResponseHeaders().set("Location", authUrl);
-                exchange.sendResponseHeaders(302, -1);
-                exchange.close();
+                redirect(exchange, authUrl);
             });
 
-            // Facebook Login OAuth callback (stateless — works across Render restarts)
+            // Facebook Login callback
             server.createContext("/auth/facebook/callback", exchange -> {
                 try {
                     Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
@@ -251,58 +273,48 @@ class Main {
                         sendText(exchange, 400, "text/plain; charset=UTF-8", "Facebook login error: " + error);
                         return;
                     }
-                    if (code == null || code.isBlank()) {
-                        sendText(exchange, 400, "text/plain; charset=UTF-8", "Missing Facebook authorization code");
+                    String sessionId = verifyState("fb", state);
+                    if (code == null || code.isBlank() || sessionId == null) {
+                        sendText(exchange, 400, "text/plain; charset=UTF-8",
+                                "This Facebook login link expired or was already used. Go back to the home page and click Continue with Facebook again.");
                         return;
                     }
 
-                    String sessionId = extractSessionFromState(state, exchange);
-
-                    String tokenUrl = "https://graph.facebook.com/" + GRAPH_API_VERSION + "/oauth/access_token"
+                    String tokenUrl = "https://graph.facebook.com/" + graphVersion + "/oauth/access_token"
                             + "?client_id=" + urlEncode(facebookAppId)
                             + "&client_secret=" + urlEncode(facebookAppSecret)
                             + "&redirect_uri=" + urlEncode(facebookRedirectUri)
                             + "&code=" + urlEncode(code);
 
-                    HttpRequest tokenReq = HttpRequest.newBuilder()
-                            .uri(URI.create(tokenUrl))
-                            .GET()
-                            .build();
-                    HttpResponse<String> tokenRes = httpClient.send(tokenReq, HttpResponse.BodyHandlers.ofString());
+                    HttpResponse<String> tokenRes = httpClient.send(
+                            HttpRequest.newBuilder().uri(URI.create(tokenUrl)).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
                     String fbUserToken = extractJsonString(tokenRes.body(), "access_token");
 
                     if (fbUserToken == null || fbUserToken.isBlank()) {
-                        sendText(exchange, 500, "text/plain; charset=UTF-8",
-                                "Failed to get Facebook token:\n" + tokenRes.body());
+                        sendText(exchange, 400, "text/plain; charset=UTF-8",
+                                "Facebook did not accept the login code (it may have been used already). "
+                                        + "Go back to the home page and try again.\n" + tokenRes.body());
                         return;
                     }
 
                     String fbId = "fb_user";
-                    HttpRequest meReq = HttpRequest.newBuilder()
-                            .uri(URI.create("https://graph.facebook.com/" + GRAPH_API_VERSION
-                                    + "/me?fields=id&access_token=" + urlEncode(fbUserToken)))
-                            .GET()
-                            .build();
-                    HttpResponse<String> meRes = httpClient.send(meReq, HttpResponse.BodyHandlers.ofString());
-                    String parsedId = extractJsonString(meRes.body(), "id");
-                    if (parsedId != null && !parsedId.isBlank()) {
-                        fbId = "fb_" + parsedId;
+                    if (fbUserToken != null && !fbUserToken.isBlank()) {
+                        HttpResponse<String> meRes = httpClient.send(
+                                HttpRequest.newBuilder()
+                                        .uri(URI.create("https://graph.facebook.com/" + graphVersion
+                                                + "/me?fields=id&access_token=" + urlEncode(fbUserToken)))
+                                        .GET().build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        String parsedId = extractJsonString(meRes.body(), "id");
+                        if (parsedId != null && !parsedId.isBlank()) {
+                            fbId = "fb_" + parsedId;
+                        }
                     }
 
-                    String targetKey = (!latestMessengerPsid.isBlank()) ? latestMessengerPsid : fbId;
-                    accountKeyBySession.put(sessionId, targetKey);
-                    linkStore.getOrCreate(targetKey);
-
-                    exchange.getResponseHeaders().add("Set-Cookie",
-                            "acct=" + urlEncode(targetKey) + "; Path=/; HttpOnly; SameSite=Lax");
-                    exchange.getResponseHeaders().add("Set-Cookie",
-                            "fb_ok=1; Path=/; HttpOnly; SameSite=Lax");
-
-                    System.out.println("[Facebook Login] Session " + sessionId + " bound to " + targetKey);
-
-                    exchange.getResponseHeaders().set("Location", "/");
-                    exchange.sendResponseHeaders(302, -1);
-                    exchange.close();
+                    String key = resolveAccountKey(sessionId, fbId, linkStore);
+                    System.out.println("[Facebook Login] Session bound to " + key);
+                    redirect(exchange, "/");
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     sendText(exchange, 500, "text/plain; charset=UTF-8", "Interrupted: " + e.getMessage());
@@ -311,14 +323,14 @@ class Main {
                 }
             });
 
-            // Start School Google OAuth
+            // Start Google OAuth
             server.createContext("/auth/google", exchange -> {
                 if (googleClientId.isBlank()) {
-                    sendText(exchange, 400, "text/plain; charset=UTF-8", "Missing GOOGLE_CLIENT_ID in .env");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "Missing GOOGLE_CLIENT_ID");
                     return;
                 }
                 String sessionId = getOrCreateSession(exchange);
-                String state = "gg:" + sessionId + ":" + System.nanoTime();
+                String state = signState("gg", sessionId);
 
                 String scope = String.join(" ",
                         "https://www.googleapis.com/auth/classroom.courses.readonly",
@@ -333,13 +345,10 @@ class Main {
                         + "&state=" + urlEncode(state)
                         + "&access_type=offline"
                         + "&prompt=consent";
-
-                exchange.getResponseHeaders().set("Location", authUrl);
-                exchange.sendResponseHeaders(302, -1);
-                exchange.close();
+                redirect(exchange, authUrl);
             });
 
-            // Google OAuth callback -> bind Classroom token to the student's account
+            // Google OAuth callback
             server.createContext("/auth/google/callback", exchange -> {
                 try {
                     Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
@@ -351,12 +360,12 @@ class Main {
                         sendText(exchange, 400, "text/plain; charset=UTF-8", "Google login error: " + error);
                         return;
                     }
-                    if (code == null || code.isBlank()) {
-                        sendText(exchange, 400, "text/plain; charset=UTF-8", "Missing Google authorization code");
+                    String sessionId = verifyState("gg", state);
+                    if (code == null || code.isBlank() || sessionId == null) {
+                        sendText(exchange, 400, "text/plain; charset=UTF-8",
+                                "This Google login link expired or was already used. Go back to the home page and click Continue with Google again.");
                         return;
                     }
-
-                    String sessionId = extractSessionFromState(state, exchange);
 
                     String tokenBody = "code=" + urlEncode(code)
                             + "&client_id=" + urlEncode(googleClientId)
@@ -364,38 +373,29 @@ class Main {
                             + "&redirect_uri=" + urlEncode(googleRedirectUri)
                             + "&grant_type=authorization_code";
 
-                    HttpRequest tokenReq = HttpRequest.newBuilder()
-                            .uri(URI.create("https://oauth2.googleapis.com/token"))
-                            .header("Content-Type", "application/x-www-form-urlencoded")
-                            .POST(HttpRequest.BodyPublishers.ofString(tokenBody))
-                            .build();
+                    HttpResponse<String> tokenRes = httpClient.send(
+                            HttpRequest.newBuilder()
+                                    .uri(URI.create("https://oauth2.googleapis.com/token"))
+                                    .header("Content-Type", "application/x-www-form-urlencoded")
+                                    .POST(HttpRequest.BodyPublishers.ofString(tokenBody))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
 
-                    HttpResponse<String> tokenRes = httpClient.send(tokenReq, HttpResponse.BodyHandlers.ofString());
                     String accessToken = extractJsonString(tokenRes.body(), "access_token");
                     if (accessToken == null || accessToken.isBlank()) {
                         sendText(exchange, 500, "text/plain; charset=UTF-8",
                                 "Failed to get Google access token:\n" + tokenRes.body());
                         return;
                     }
+                    String refreshToken = extractJsonString(tokenRes.body(), "refresh_token");
+                    Long expiresIn = extractJsonLong(tokenRes.body(), "expires_in");
+                    long expiry = Instant.now().getEpochSecond() + (expiresIn == null ? 3600L : expiresIn);
 
-                    Map<String, String> cookies = parseCookies(exchange);
-                    String accountKey = resolveAccountKey(cookies, sessionId);
-                    if (accountKey == null || accountKey.isBlank()) {
-                        accountKey = (!latestMessengerPsid.isBlank())
-                                ? latestMessengerPsid
-                                : "student_" + sessionId;
-                    }
-                    accountKeyBySession.put(sessionId, accountKey);
-                    linkStore.saveToken(accountKey, accessToken);
-
-                    exchange.getResponseHeaders().add("Set-Cookie",
-                            "acct=" + urlEncode(accountKey) + "; Path=/; HttpOnly; SameSite=Lax");
-
-                    System.out.println("[Google Login] Bound Classroom token to " + accountKey);
-
-                    exchange.getResponseHeaders().set("Location", "/");
-                    exchange.sendResponseHeaders(302, -1);
-                    exchange.close();
+                    String key = resolveAccountKey(sessionId, "student_" + sessionId, linkStore);
+                    linkStore.saveGoogleTokens(key, accessToken, refreshToken, expiry);
+                    System.out.println("[Google Login] Bound Classroom token to " + key
+                            + (refreshToken == null ? " (no refresh token)" : " (with refresh token)"));
+                    redirect(exchange, "/");
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     sendText(exchange, 500, "text/plain; charset=UTF-8", "Interrupted: " + e.getMessage());
@@ -404,7 +404,7 @@ class Main {
                 }
             });
 
-            // Save reminder time from website
+            // Save reminder time
             server.createContext("/connect/time", exchange -> {
                 try {
                     if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -412,29 +412,13 @@ class Main {
                         return;
                     }
                     String sessionId = getOrCreateSession(exchange);
-                    Map<String, String> cookies = parseCookies(exchange);
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                    Map<String, String> form = parseQuery(body);
-                    String time = form.get("time");
+                    String time = parseQuery(body).get("time");
 
-                    String accountKey = resolveAccountKey(cookies, sessionId);
-                    if (accountKey == null || accountKey.isBlank()) {
-                        accountKey = (!latestMessengerPsid.isBlank())
-                                ? latestMessengerPsid
-                                : "student_" + sessionId;
-                    }
-                    accountKeyBySession.put(sessionId, accountKey);
-
-                    linkStore.saveReminderTime(accountKey, time);
-                    String savedTime = linkStore.getOrCreate(accountKey).getReminderTime();
-
-                    exchange.getResponseHeaders().add("Set-Cookie",
-                            "acct=" + urlEncode(accountKey) + "; Path=/; HttpOnly; SameSite=Lax");
-                    System.out.println("[Time Saved] " + accountKey + " -> " + savedTime);
-
-                    exchange.getResponseHeaders().set("Location", "/?saved=1");
-                    exchange.sendResponseHeaders(302, -1);
-                    exchange.close();
+                    String key = resolveAccountKey(sessionId, "student_" + sessionId, linkStore);
+                    linkStore.saveReminderTime(key, time);
+                    System.out.println("[Time Saved] " + key + " -> " + linkStore.getOrCreate(key).getReminderTime());
+                    redirect(exchange, "/?saved=1");
                 } catch (Exception e) {
                     sendText(exchange, 500, "text/plain; charset=UTF-8", "Error: " + e.getMessage());
                 }
@@ -476,14 +460,17 @@ class Main {
                             String trimmed = text.trim().toLowerCase();
                             if (trimmed.equals("reminders") || trimmed.equals("reminder") || trimmed.equals("due")) {
                                 StudentLink link = linkStore.get(senderId);
-                                String token = (link != null && !link.getGoogleAccessToken().isBlank())
-                                        ? link.getGoogleAccessToken()
-                                        : findAnyLinkedGoogleToken(linkStore);
+                                String token = (link != null && link.hasGoogle())
+                                        ? freshGoogleToken(httpClient, linkStore, link)
+                                        : findAnyLinkedGoogleToken(httpClient, linkStore);
                                 String reply = classroomService.getNextDeadlineAfterNewestTurnedIn(token, "");
                                 sendMessengerText(httpClient, messengerPageToken, senderId, reply);
                             } else if (trimmed.equals("login") || trimmed.equals("connect") || trimmed.equals("link")) {
+                                String linkCode = randomId("lc");
+                                psidByLinkCode.put(linkCode, senderId);
                                 sendMessengerText(httpClient, messengerPageToken, senderId,
-                                        "Log in with Facebook and Google here:\n" + publicBaseUrl + "/");
+                                        "Log in with Facebook and Google here:\n"
+                                                + publicBaseUrl + "/link?c=" + urlEncode(linkCode));
                             }
                         }
 
@@ -501,52 +488,88 @@ class Main {
             });
 
             server.start();
-            System.out.println("Server running at " + publicBaseUrl + " (current time: " + LocalTime.now().format(HM_FORMAT) + ")");
+            System.out.println("Server running at " + publicBaseUrl + " on port " + port
+                    + " (timezone " + zone + ", now " + LocalTime.now(zone).format(HM_FORMAT) + ")");
             Thread.currentThread().join();
         }
     }
 
-    private static String extractSessionFromState(String state, HttpExchange exchange) {
-        if (state != null && (state.startsWith("fb:") || state.startsWith("gg:"))) {
-            String[] parts = state.split(":");
-            if (parts.length >= 2 && !parts[1].isBlank()) {
-                return parts[1];
+    /** Returns a valid Google access token, refreshing it with the refresh token when expired. */
+    private static String freshGoogleToken(HttpClient client, LinkStore store, StudentLink link) {
+        if (link == null) return "";
+        String access = link.getGoogleAccessToken();
+        long now = Instant.now().getEpochSecond();
+        boolean stillValid = !access.isBlank() && link.getGoogleTokenExpiry() > now + 120;
+        if (stillValid) return access;
+
+        String refresh = link.getGoogleRefreshToken();
+        if (refresh.isBlank()) return access; // nothing we can do; caller will see a Google error
+
+        try {
+            String body = "client_id=" + urlEncode(googleClientId)
+                    + "&client_secret=" + urlEncode(googleClientSecret)
+                    + "&refresh_token=" + urlEncode(refresh)
+                    + "&grant_type=refresh_token";
+            HttpResponse<String> res = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("https://oauth2.googleapis.com/token"))
+                            .header("Content-Type", "application/x-www-form-urlencoded")
+                            .POST(HttpRequest.BodyPublishers.ofString(body))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            String newAccess = extractJsonString(res.body(), "access_token");
+            if (newAccess != null && !newAccess.isBlank()) {
+                Long expiresIn = extractJsonLong(res.body(), "expires_in");
+                store.saveGoogleTokens(link.getPsid(), newAccess, null,
+                        now + (expiresIn == null ? 3600L : expiresIn));
+                return newAccess;
             }
+            System.err.println("[Google Refresh] Failed: " + res.body());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            System.err.println("[Google Refresh] Error: " + e.getMessage());
         }
-        return getOrCreateSession(exchange);
+        return access;
     }
 
-    private static String resolveAccountKey(Map<String, String> cookies, String sessionId) {
-        String inMem = accountKeyBySession.get(sessionId);
-        if (inMem != null && !inMem.isBlank()) {
-            return inMem;
-        }
-        String fromCookie = cookies.get("acct");
-        if (fromCookie != null && !fromCookie.isBlank()) {
-            accountKeyBySession.put(sessionId, fromCookie);
-            return fromCookie;
-        }
-        return null;
-    }
-
-    private static String findAnyLinkedGoogleToken(LinkStore linkStore) {
-        for (StudentLink s : linkStore.allLinks()) {
-            if (s.getGoogleAccessToken() != null && !s.getGoogleAccessToken().isBlank()) {
-                return s.getGoogleAccessToken();
+    private static String findAnyLinkedGoogleToken(HttpClient client, LinkStore store) {
+        for (StudentLink s : store.allLinks()) {
+            if (s.hasGoogle()) {
+                return freshGoogleToken(client, store, s);
             }
         }
         return "";
     }
 
+    /** Decides which account key this browser session belongs to, and remembers it. */
+    private static String resolveAccountKey(String sessionId, String fallbackKey, LinkStore store) {
+        String existing = accountKeyBySession.get(sessionId);
+        String key;
+        if (existing != null && !existing.isBlank()
+                && !existing.startsWith("fb_") && !existing.startsWith("student_")) {
+            key = existing; // already bound to a real Messenger PSID via the /link code
+        } else if (!latestMessengerPsid.isBlank()) {
+            key = latestMessengerPsid;
+        } else if (existing != null && !existing.isBlank()) {
+            key = existing;
+        } else {
+            key = fallbackKey;
+        }
+        accountKeyBySession.put(sessionId, key);
+        store.getOrCreate(key);
+        return key;
+    }
+
     private static String getOrCreateSession(HttpExchange exchange) {
-        Map<String, String> cookies = parseCookies(exchange);
-        String sid = cookies.get("sid");
+        String sid = parseCookies(exchange).get("sid");
         if (sid != null && !sid.isBlank()) {
             return sid;
         }
-        String newSid = "sess_" + System.nanoTime();
+        String newSid = randomId("sess");
         exchange.getResponseHeaders().add("Set-Cookie",
-                "sid=" + urlEncode(newSid) + "; Path=/; HttpOnly; SameSite=Lax");
+                "sid=" + urlEncode(newSid) + "; Path=/; HttpOnly; SameSite=Lax"
+                        + (cookieSecure ? "; Secure" : ""));
         return newSid;
     }
 
@@ -566,13 +589,67 @@ class Main {
         return map;
     }
 
+    private static String randomId(String prefix) {
+        byte[] bytes = new byte[24];
+        RANDOM.nextBytes(bytes);
+        return prefix + "_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /** Builds a signed, expiring OAuth state that carries the session id (works across restarts). */
+    private static String signState(String prefix, String sessionId) {
+        long expiry = Instant.now().getEpochSecond() + 900; // valid 15 minutes
+        String payload = prefix + "|" + sessionId + "|" + expiry;
+        String p = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+        return p + "." + hmac(p);
+    }
+
+    /** Returns the session id if the state is genuine and not expired, otherwise null. */
+    private static String verifyState(String prefix, String state) {
+        if (state == null) return null;
+        int dot = state.lastIndexOf('.');
+        if (dot <= 0) return null;
+        String p = state.substring(0, dot);
+        String sig = state.substring(dot + 1);
+        if (!MessageDigest.isEqual(hmac(p).getBytes(StandardCharsets.UTF_8),
+                sig.getBytes(StandardCharsets.UTF_8))) {
+            return null;
+        }
+        try {
+            String payload = new String(Base64.getUrlDecoder().decode(p), StandardCharsets.UTF_8);
+            String[] parts = payload.split("\\|");
+            if (parts.length != 3 || !parts[0].equals(prefix)) return null;
+            if (Long.parseLong(parts[2]) < Instant.now().getEpochSecond()) return null;
+            return parts[1];
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String hmac(String data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(stateKey, "HmacSHA256"));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void redirect(HttpExchange exchange, String location) throws IOException {
+        exchange.getResponseHeaders().set("Location", location);
+        exchange.sendResponseHeaders(302, -1);
+        exchange.close();
+    }
+
     private static void sendMessengerText(HttpClient client, String pageToken, String psid, String text)
             throws IOException, InterruptedException {
         String safeText = text.length() > 1800 ? text.substring(0, 1799) + "…" : text;
         String payload = "{\"recipient\":{\"id\":\"" + escapeJson(psid) + "\"},"
                 + "\"messaging_type\":\"RESPONSE\","
                 + "\"message\":{\"text\":\"" + escapeJson(safeText) + "\"}}";
-        String url = "https://graph.facebook.com/" + GRAPH_API_VERSION
+        String url = "https://graph.facebook.com/" + graphVersion
                 + "/me/messages?access_token=" + urlEncode(pageToken);
         HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
@@ -600,15 +677,21 @@ class Main {
                     map.put(k, v);
                 }
             }
-        } catch (IOException ignored) {}
+        } catch (IOException ignored) {
+        }
         return map;
     }
 
+    /** Real environment variables (set on the host) win over the .env file. */
     private static String getEnv(Map<String, String> env, String key, String fallback) {
         String s = System.getenv(key);
         if (s != null && !s.isBlank()) return s.trim();
         String f = env.get(key);
         return (f != null && !f.isBlank()) ? f.trim() : fallback;
+    }
+
+    private static String stripTrailingSlash(String s) {
+        return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
     private static Map<String, String> parseQuery(String rawQuery) {
@@ -640,6 +723,12 @@ class Main {
         if (json == null) return null;
         Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
         return m.find() ? m.group(1).replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n") : null;
+    }
+
+    private static Long extractJsonLong(String json, String key) {
+        if (json == null) return null;
+        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(\\d+)").matcher(json);
+        return m.find() ? Long.parseLong(m.group(1)) : null;
     }
 
     private static String escapeJson(String s) {
