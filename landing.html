@@ -135,7 +135,7 @@
 <script>
     const S={get(k,d){try{return JSON.parse(localStorage.getItem('rb_'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('rb_'+k,JSON.stringify(v))}catch(e){}}};
     const h=new Date().getHours();greet.textContent=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
-    if({{SAVED}}){toast.hidden=false;history.replaceState(null,'','/landing');setTimeout(()=>toast.hidden=true,3000)}
+    if("{{SAVED}}"==="true"){toast.hidden=false;history.replaceState(null,'','/landing');setTimeout(()=>toast.hidden=true,3000)}
 
     document.querySelectorAll('[data-tab]').forEach(t=>t.onclick=()=>{
         document.querySelectorAll('[data-tab]').forEach(b=>{b.setAttribute('aria-selected',b===t);document.getElementById(b.dataset.tab).hidden=b!==t});
