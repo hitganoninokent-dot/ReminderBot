@@ -1,6 +1,6 @@
 package bot;
 
-/** Landing page built into the code, so it works on Render without any landing.html file. */
+/** The welcome page every visitor sees first. Tokens: {{CTA_LINK}} and {{CTA_TEXT}}. */
 final class LandingPage {
     private LandingPage() {}
 
@@ -10,188 +10,215 @@ final class LandingPage {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RemindBot — My School Desk</title>
+<title>RemindBot — never miss a Classroom deadline</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#1b1f4b;--indigo:#3a3fd8;--sky:#e9ecff;--hl:#ffe14d;--pink:#ff7aa8;--mint:#5fd3a6;--paper:#f6f7ff;--soft:#6b70a3;--white:#fff}
-*{box-sizing:border-box}
-body{margin:0;font-family:Nunito,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--paper);
- background-image:radial-gradient(#d6daff 1.2px,transparent 1.2px);background-size:22px 22px}
-h1,h2,.fd{font-family:Fredoka,"Segoe UI",system-ui,sans-serif}
-.wrap{max-width:1000px;margin:0 auto;padding:0 20px}
-nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0}
-.logo{font-family:Fredoka,sans-serif;font-weight:700;font-size:22px;display:flex;align-items:center;gap:8px}
-.logo i{font-style:normal;background:var(--indigo);color:#fff;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;transform:rotate(-8deg)}
-nav .links a{color:var(--soft);text-decoration:none;font-weight:700;font-size:14px;margin-left:16px}
-nav .links a:hover{color:var(--indigo)}
-.hero{display:grid;grid-template-columns:1.3fr 1fr;gap:28px;align-items:center;padding:26px 0 40px}
-.hero h1{font-size:clamp(34px,5.5vw,56px);line-height:1.05;margin:0 0 14px}
-.hero h1 mark{background:linear-gradient(transparent 55%,var(--hl) 55%);color:inherit;padding:0 4px}
-.hero p{font-size:18px;color:var(--soft);margin:0 0 22px;max-width:46ch}
-.cta{display:inline-flex;gap:8px;align-items:center;background:var(--indigo);color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:14px;box-shadow:0 6px 0 #252aa3;transition:transform .1s,box-shadow .1s}
-.cta:active{transform:translateY(4px);box-shadow:0 2px 0 #252aa3}
-.sticky{background:var(--hl);padding:24px;border-radius:4px 4px 22px 4px;transform:rotate(2.5deg);box-shadow:0 18px 30px -12px rgba(27,31,75,.35);position:relative}
-.sticky:before{content:"";position:absolute;top:-12px;left:50%;width:90px;height:26px;margin-left:-45px;background:rgba(255,255,255,.6);transform:rotate(-4deg)}
-.sticky small{font-weight:700;opacity:.75}
-.big{font-family:Fredoka,sans-serif;font-size:56px;font-weight:700;line-height:1;margin:6px 0 14px}
-.sticky form{display:flex;gap:8px}
-input,textarea,button{font:inherit}
-input[type=time],input[type=text],textarea{padding:10px 12px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);min-width:0}
-input:focus,textarea:focus{outline:none;border-color:var(--indigo);box-shadow:0 0 0 3px var(--sky)}
-button{border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;background:var(--ink);color:#fff}
-.toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);background:var(--mint);color:var(--ink);font-weight:700;padding:12px 20px;border-radius:999px;box-shadow:0 10px 24px -8px rgba(0,0,0,.3);z-index:9}
-.tabs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
-.tabs button{background:#fff;color:var(--ink);border:2px solid var(--ink);border-radius:999px;padding:10px 18px}
-.tabs button[aria-selected=true]{background:var(--ink);color:#fff}
-.panel{background:#fff;border:2px solid var(--ink);border-radius:22px;padding:24px;box-shadow:8px 8px 0 var(--ink);margin-bottom:50px}
-.panel h2{margin:0 0 4px;font-size:26px}
-.hint{color:var(--soft);margin:0 0 18px}
-.row{display:flex;gap:10px;margin-bottom:16px}.row input{flex:1}
-.bar{height:14px;background:var(--sky);border-radius:999px;overflow:hidden;margin-bottom:18px}
-.bar div{height:100%;width:0;background:linear-gradient(90deg,var(--mint),var(--indigo));transition:width .4s}
-ul.list{list-style:none;padding:0;margin:0}
-ul.list li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;margin-bottom:8px;background:var(--paper)}
-ul.list input{width:22px;height:22px;accent-color:var(--indigo)}
-ul.list span{flex:1;font-weight:600}
-ul.list li.done span{text-decoration:line-through;text-decoration-color:var(--pink);text-decoration-thickness:3px;color:var(--soft)}
-.x{background:none;color:var(--soft);padding:4px 8px}
-.x:hover{color:var(--pink)}
-.empty{color:var(--soft);text-align:center;padding:24px}
-.notesGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
-.note{border-radius:4px 4px 18px 4px;padding:14px;min-height:190px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 16px -10px rgba(27,31,75,.4)}
-.note:nth-child(4n+1){background:#fff3a6;transform:rotate(-1deg)}.note:nth-child(4n+2){background:#ffd6e5;transform:rotate(1deg)}
-.note:nth-child(4n+3){background:#cff5e4}.note:nth-child(4n){background:#dfe3ff;transform:rotate(-.5deg)}
-.note input,.note textarea{border:0;background:transparent;padding:4px;box-shadow:none}
-.note input{font-family:Fredoka,sans-serif;font-weight:600;font-size:18px}
-.note textarea{flex:1;resize:none;line-height:1.5}
-.note .x{align-self:flex-end;font-size:13px}
-.addNote{border:3px dashed #b9bef0;background:none;color:var(--soft);min-height:190px;border-radius:18px;font-size:18px}
-.addNote:hover{border-color:var(--indigo);color:var(--indigo)}
-.timerBox{display:grid;place-items:center;gap:18px;padding:10px 0}
-.ring{width:230px;height:230px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--pink) var(--p,0deg),var(--sky) 0)}
-.ring div{width:190px;height:190px;border-radius:50%;background:#fff;display:grid;place-items:center;font-family:Fredoka,sans-serif;font-size:52px;font-weight:700;font-variant-numeric:tabular-nums}
-.modes{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-.modes button{background:var(--sky);color:var(--ink)}
-.modes button.on{background:var(--indigo);color:#fff}
-#startBtn{background:var(--pink);color:#fff;padding:12px 30px;font-size:18px}
-footer{text-align:center;color:var(--soft);font-size:14px;padding-bottom:30px}
-:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
-@media(max-width:760px){.hero{grid-template-columns:1fr}.sticky{transform:rotate(1deg)}nav .links{display:none}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+  :root {
+    --night: #0a1030; --ink: #141d4a; --chalk: #e8ecff; --mute: #a3adda;
+    --hi: #ffd84a; --coral: #ff6b6b; --mint: #5be3b0; --sky: #7cc4ff;
+    --display: 'Bricolage Grotesque', 'Trebuchet MS', system-ui, sans-serif;
+    --body: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--night); color: var(--chalk); font-family: var(--body); line-height: 1.55; overflow-x: hidden; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--hi); outline-offset: 3px; }
+
+  /* graph-paper backdrop that drifts slowly */
+  .paper { position: fixed; inset: 0; z-index: -2; background:
+      radial-gradient(60% 50% at 80% 10%, rgba(124,196,255,.18), transparent 70%),
+      radial-gradient(50% 45% at 10% 90%, rgba(255,107,107,.16), transparent 70%),
+      var(--night); }
+  .grid { position: fixed; inset: -60px; z-index: -1; opacity: .5;
+      background-image: linear-gradient(rgba(232,236,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(232,236,255,.06) 1px, transparent 1px);
+      background-size: 48px 48px; animation: drift 24s linear infinite; }
+  @keyframes drift { to { transform: translate(48px, 48px); } }
+
+  nav { display: flex; justify-content: space-between; align-items: center; max-width: 1120px; margin: 0 auto; padding: 22px 20px; }
+  .logo { font-family: var(--display); font-weight: 800; font-size: 22px; text-decoration: none; display: flex; align-items: center; gap: 10px; }
+  .logo i { width: 26px; height: 26px; border-radius: 8px; background: var(--hi); display: inline-block; position: relative; transform: rotate(-8deg); }
+  .logo i::after { content: ''; position: absolute; left: 7px; top: 5px; width: 7px; height: 12px; border: solid var(--night); border-width: 0 3px 3px 0; transform: rotate(40deg); }
+  .btn { display: inline-block; text-decoration: none; font-weight: 600; border-radius: 14px; padding: 14px 26px; transition: transform .15s ease, box-shadow .15s ease; }
+  .btn:active { transform: translateY(2px); }
+  .btn-main { background: var(--hi); color: var(--night); box-shadow: 0 5px 0 #b8941a; font-size: 18px; }
+  .btn-main:hover { transform: translateY(-2px); box-shadow: 0 7px 0 #b8941a; }
+  .btn-ghost { border: 2px solid rgba(232,236,255,.3); }
+  .btn-ghost:hover { border-color: var(--chalk); }
+  .btn-small { padding: 9px 18px; font-size: 15px; background: var(--chalk); color: var(--night); }
+
+  .hero { max-width: 1120px; margin: 0 auto; padding: 24px 20px 70px; display: grid; grid-template-columns: 1.15fr .85fr; gap: 40px; align-items: center; }
+  h1 { font-family: var(--display); font-weight: 800; font-size: clamp(38px, 6vw, 72px); line-height: 1.02; letter-spacing: -0.02em; }
+  .type { display: inline-block; background: linear-gradient(transparent 58%, rgba(255,216,74,.85) 58% 92%, transparent 92%); color: var(--chalk); padding: 0 6px; min-width: 2ch; }
+  .caret { display: inline-block; width: 4px; height: .85em; background: var(--hi); margin-left: 3px; vertical-align: -0.08em; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .lead { margin: 22px 0 30px; font-size: 19px; color: var(--mute); max-width: 52ch; }
+  .cta-row { display: flex; gap: 14px; flex-wrap: wrap; }
+
+  /* the memorable moment: a live deadline clock */
+  .clock { margin-top: 38px; display: inline-flex; align-items: center; gap: 16px; padding: 14px 20px; border-radius: 18px; background: rgba(20,29,74,.8); border: 2px dashed rgba(255,107,107,.7); }
+  .clock small { display: block; color: var(--mute); font-size: 13px; }
+  .clock b { font-family: var(--display); font-size: 34px; letter-spacing: .02em; color: var(--coral); font-variant-numeric: tabular-nums; }
+  .pulse { width: 14px; height: 14px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 0 rgba(255,107,107,.7); animation: ping 1.6s infinite; }
+  @keyframes ping { to { box-shadow: 0 0 0 18px rgba(255,107,107,0); } }
+
+  /* messenger mock */
+  .stage { position: relative; }
+  .phone { background: var(--ink); border: 2px solid rgba(232,236,255,.18); border-radius: 30px; padding: 18px; min-height: 420px; box-shadow: 0 30px 60px rgba(0,0,0,.45); transform: rotate(2deg); }
+  .phone-top { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid rgba(232,236,255,.12); font-weight: 600; }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--hi); display: grid; place-items: center; color: var(--night); font-weight: 800; }
+  .msgs { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; }
+  .m { max-width: 88%; padding: 10px 14px; border-radius: 18px; font-size: 15px; animation: pop .35s ease both; }
+  .m.bot { background: rgba(232,236,255,.12); border-bottom-left-radius: 4px; }
+  .m.me { background: var(--sky); color: var(--night); align-self: flex-end; border-bottom-right-radius: 4px; font-weight: 600; }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+  .chip { position: absolute; padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; background: var(--night); border: 2px solid; animation: bob 5s ease-in-out infinite; white-space: nowrap; }
+  .chip.a { top: -14px; left: -26px; border-color: var(--mint); color: var(--mint); }
+  .chip.b { bottom: 70px; right: -22px; border-color: var(--hi); color: var(--hi); animation-delay: -2s; }
+  .chip.c { bottom: -18px; left: 18px; border-color: var(--coral); color: var(--coral); animation-delay: -3.5s; }
+  @keyframes bob { 50% { transform: translateY(-9px); } }
+
+  section { max-width: 1120px; margin: 0 auto; padding: 56px 20px; }
+  h2 { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 4vw, 44px); line-height: 1.1; margin-bottom: 30px; max-width: 20ch; }
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
+  .f { padding: 24px; border-radius: 22px; background: rgba(20,29,74,.7); border: 1px solid rgba(232,236,255,.12); transition: transform .2s ease, border-color .2s ease; }
+  .f:hover { transform: rotate(-1.2deg) translateY(-4px); border-color: var(--hi); }
+  .f:nth-child(even):hover { transform: rotate(1.2deg) translateY(-4px); }
+  .f .ico { font-size: 30px; display: block; margin-bottom: 10px; }
+  .f h3 { font-family: var(--display); font-size: 21px; margin-bottom: 6px; }
+  .f p { color: var(--mute); font-size: 15.5px; }
+
+  .steps { counter-reset: s; display: grid; gap: 16px; max-width: 700px; }
+  .step { counter-increment: s; display: flex; gap: 18px; align-items: flex-start; padding: 18px 20px; border-radius: 18px; background: rgba(232,236,255,.06); }
+  .step::before { content: counter(s); flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--hi); color: var(--night); font-family: var(--display); font-weight: 800; display: grid; place-items: center; }
+  .step b { display: block; font-size: 18px; }
+  .step span { color: var(--mute); }
+
+  .final { text-align: center; }
+  .final h2 { margin-left: auto; margin-right: auto; max-width: 24ch; }
+  footer { text-align: center; color: var(--mute); padding: 30px 20px 50px; font-size: 14px; }
+
+  .rv { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s ease; }
+  .rv.on { opacity: 1; transform: none; }
+
+  @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } .phone { transform: none; } .chip.a { left: 4px; } .chip.b { right: 4px; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .rv { opacity: 1; transform: none; }
+  }
 </style>
 </head>
 <body>
-<div id="toast" class="toast" hidden>✅ Reminder time saved!</div>
-<div class="wrap">
-  <nav>
-    <div class="logo"><i>⏰</i>RemindBot</div>
-    <div class="links"><a href="/auth/google">Reconnect Google</a><a href="/auth/facebook">Reconnect Facebook</a></div>
-  </nav>
+<div class="paper"></div><div class="grid"></div>
 
-  <section class="hero">
+<nav>
+  <a class="logo" href="/"><i></i>RemindBot</a>
+  <a class="btn btn-small" href="{{CTA_LINK}}">{{CTA_TEXT}}</a>
+</nav>
+
+<main>
+  <div class="hero">
     <div>
-      <h1><span id="greet">Hello</span>! Your school stuff, <mark>all in one place.</mark></h1>
-      <p>Classroom deadlines come straight to your Messenger. Plan the rest of your day here with your checklist, notes and study timer.</p>
-      <a class="cta" href="{{MESSENGER_URL}}" target="_blank" rel="noopener">💬 Open Messenger</a>
+      <h1>Your next <span class="type" id="word">quiz</span><span class="caret"></span><br>is closer than you think.</h1>
+      <p class="lead">RemindBot reads your Google Classroom, pings you on Messenger at the time you choose, and gives you a focus timer, checklist and notes to actually get it done.</p>
+      <div class="cta-row">
+        <a class="btn btn-main" href="{{CTA_LINK}}">{{CTA_TEXT}}</a>
+        <a class="btn btn-ghost" href="#how">See how it works</a>
+      </div>
+      <div class="clock" aria-label="Example deadline countdown">
+        <span class="pulse"></span>
+        <div><small>Math homework is due in</small><b id="count">02:14:09</b></div>
+      </div>
     </div>
-    <div class="sticky">
-      <small>Your daily reminder</small>
-      <div class="big">{{REMINDER_TIME_12H}}</div>
-      <form method="POST" action="/connect/time">
-        <input type="time" name="time" value="{{REMINDER_TIME}}" required aria-label="Reminder time">
-        <button type="submit">Save</button>
-      </form>
-      <small style="display:block;margin-top:10px">Tip: message the page “due” anytime.</small>
-    </div>
-  </section>
 
-  <div class="tabs" role="tablist">
-    <button role="tab" aria-selected="true" data-tab="check">✅ Checklist</button>
-    <button role="tab" aria-selected="false" data-tab="notes">📝 Notes</button>
-    <button role="tab" aria-selected="false" data-tab="timer">⏱️ Study timer</button>
+    <div class="stage">
+      <span class="chip a">7-day study streak</span>
+      <span class="chip b">Focus timer 24:59</span>
+      <span class="chip c">3 of 5 tasks done</span>
+      <div class="phone" aria-hidden="true">
+        <div class="phone-top"><span class="avatar">R</span>RemindBot</div>
+        <div class="msgs" id="msgs"></div>
+      </div>
+    </div>
   </div>
 
-  <section class="panel" id="check">
-    <h2>To-do list</h2>
-    <p class="hint" id="progressText">Let's get things done.</p>
-    <div class="bar"><div id="bar"></div></div>
-    <form class="row" id="taskForm"><input type="text" id="taskIn" placeholder="Add a task, e.g. Finish Math worksheet" required><button>Add</button></form>
-    <ul class="list" id="tasks"></ul>
-  </section>
-
-  <section class="panel" id="notes" hidden>
-    <h2>Notes</h2>
-    <p class="hint">Sticky notes for lessons, ideas and reviewers. They save as you type.</p>
-    <div class="notesGrid" id="noteGrid"></div>
-  </section>
-
-  <section class="panel" id="timer" hidden>
-    <h2>Study timer</h2>
-    <p class="hint">Focus for a while, then take a short break.</p>
-    <div class="timerBox">
-      <div class="modes"><button data-min="25" class="on">Focus 25</button><button data-min="50">Deep 50</button><button data-min="5">Break 5</button></div>
-      <div class="ring" id="ring"><div id="clock">25:00</div></div>
-      <div class="modes"><button id="startBtn">Start</button><button id="resetBtn" class="x">Reset</button></div>
+  <section>
+    <h2 class="rv">Everything a deadline needs, in one place</h2>
+    <div class="features">
+      <div class="f rv"><span class="ico">📚</span><h3>Classroom deadlines</h3><p>Connect your school Google account and see what is due next, without opening five tabs.</p></div>
+      <div class="f rv"><span class="ico">💬</span><h3>Messenger reminders</h3><p>A message arrives at your chosen time every day, even if you never open the website.</p></div>
+      <div class="f rv"><span class="ico">⏱️</span><h3>Study timer</h3><p>Pomodoro sessions with a calm ring, a finish chime and optional focus noise.</p></div>
+      <div class="f rv"><span class="ico">✅</span><h3>Checklist and notes</h3><p>Add tasks and notes on the web or by chat. They stay in sync both ways.</p></div>
+      <div class="f rv"><span class="ico">🔥</span><h3>Streaks and goals</h3><p>Log focus minutes, hit a daily goal and keep your streak alive.</p></div>
+      <div class="f rv"><span class="ico">🎯</span><h3>Exam countdown</h3><p>Pick your next exam and watch the days drop on your dashboard.</p></div>
     </div>
   </section>
 
-  <footer>Made for students · RemindBot</footer>
-</div>
+  <section id="how">
+    <h2 class="rv">Ready in about a minute</h2>
+    <div class="steps">
+      <div class="step rv"><div><b>Press Get started</b><span>You will land on the connect page.</span></div></div>
+      <div class="step rv"><div><b>Log in with Facebook and Google</b><span>Both are needed: Facebook to reach you on Messenger, Google to read your Classroom.</span></div></div>
+      <div class="step rv"><div><b>Pick a reminder time and say hi</b><span>Chat with the bot on the website or in Messenger. Type reminder to see what is due.</span></div></div>
+    </div>
+  </section>
+
+  <section class="final">
+    <h2 class="rv">Stop guessing what is due.</h2>
+    <a class="btn btn-main rv" href="{{CTA_LINK}}">{{CTA_TEXT}}</a>
+  </section>
+</main>
+<footer>RemindBot — a study buddy for Google Classroom students</footer>
 
 <script>
-const S={get(k,d){try{return JSON.parse(localStorage.getItem('rb_'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('rb_'+k,JSON.stringify(v))}catch(e){}}};
-const h=new Date().getHours();greet.textContent=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
-if({{SAVED}}){toast.hidden=false;history.replaceState(null,'','/landing');setTimeout(()=>toast.hidden=true,3000)}
+  // rotating word with typewriter effect
+  const words = ['quiz', 'project', 'essay', 'exam', 'homework'];
+  const wordEl = document.getElementById('word');
+  let wi = 0, ci = words[0].length, del = true;
+  setInterval(() => {
+    const w = words[wi];
+    if (del) { ci--; if (ci <= 0) { del = false; wi = (wi + 1) % words.length; ci = 0; } }
+    else { ci++; if (ci >= words[wi].length) { del = true; } }
+    wordEl.textContent = words[wi].slice(0, Math.max(ci, 0)) || '\\u00a0';
+  }, 130);
 
-document.querySelectorAll('[data-tab]').forEach(t=>t.onclick=()=>{
-  document.querySelectorAll('[data-tab]').forEach(b=>{b.setAttribute('aria-selected',b===t);document.getElementById(b.dataset.tab).hidden=b!==t});
-});
+  // ticking deadline clock
+  let secs = 2 * 3600 + 14 * 60 + 9;
+  const pad = n => String(n).padStart(2, '0');
+  setInterval(() => {
+    secs = secs > 0 ? secs - 1 : 3 * 3600;
+    document.getElementById('count').textContent = pad(Math.floor(secs / 3600)) + ':' + pad(Math.floor(secs % 3600 / 60)) + ':' + pad(secs % 60);
+  }, 1000);
 
-// Checklist
-let tasks=S.get('tasks',[]);
-function drawTasks(){
-  const ul=document.getElementById('tasks');ul.innerHTML='';
-  const done=tasks.filter(t=>t.done).length,pct=tasks.length?Math.round(done/tasks.length*100):0;
-  bar.style.width=pct+'%';
-  progressText.textContent=!tasks.length?"Let's get things done.":done===tasks.length?'🎉 All done! Great job!':`${done} of ${tasks.length} done (${pct}%)`;
-  if(!tasks.length){ul.innerHTML='<li class="empty">Nothing yet. Add your first task above.</li>';return}
-  tasks.forEach((t,i)=>{const li=document.createElement('li');li.className=t.done?'done':'';
-    const cb=document.createElement('input');cb.type='checkbox';cb.checked=t.done;cb.onchange=()=>{t.done=cb.checked;S.set('tasks',tasks);drawTasks()};
-    const sp=document.createElement('span');sp.textContent=t.text;
-    const x=document.createElement('button');x.className='x';x.textContent='✕';x.setAttribute('aria-label','Delete task');x.onclick=()=>{tasks.splice(i,1);S.set('tasks',tasks);drawTasks()};
-    li.append(cb,sp,x);ul.append(li)});
-}
-taskForm.onsubmit=e=>{e.preventDefault();tasks.push({text:taskIn.value.trim(),done:false});taskIn.value='';S.set('tasks',tasks);drawTasks()};
-drawTasks();
+  // looping chat demo
+  const script = [
+    ['bot', '👋 Hi! I am RemindBot, your study buddy. Type <b>reminder</b> to see what is due.'],
+    ['me', 'reminder'],
+    ['bot', '⏰ Next up: Science lab report, due tomorrow 11:59 PM'],
+    ['bot', '1️⃣ Next deadline<br>2️⃣ My checklist<br>3️⃣ My notes'],
+    ['me', '2'],
+    ['bot', '📝 1. ⬜ Read chapter 4<br>2. ✅ Math worksheet']
+  ];
+  const box = document.getElementById('msgs');
+  let si = 0;
+  function nextMsg() {
+    if (si >= script.length) { setTimeout(() => { box.innerHTML = ''; si = 0; nextMsg(); }, 3500); return; }
+    const [who, html] = script[si++];
+    const d = document.createElement('div');
+    d.className = 'm ' + who;
+    d.innerHTML = html;
+    box.appendChild(d);
+    setTimeout(nextMsg, who === 'me' ? 900 : 1700);
+  }
+  nextMsg();
 
-// Notes
-let notes=S.get('notes',[]);
-function drawNotes(){
-  noteGrid.innerHTML='';
-  const add=document.createElement('button');add.className='addNote';add.textContent='+ New note';
-  add.onclick=()=>{notes.unshift({title:'',body:''});S.set('notes',notes);drawNotes();noteGrid.querySelector('.note input').focus()};
-  noteGrid.append(add);
-  notes.forEach((n,i)=>{const d=document.createElement('div');d.className='note';
-    const t=document.createElement('input');t.placeholder='Title';t.value=n.title;t.oninput=()=>{n.title=t.value;S.set('notes',notes)};
-    const b=document.createElement('textarea');b.placeholder='Write something…';b.value=n.body;b.oninput=()=>{n.body=b.value;S.set('notes',notes)};
-    const x=document.createElement('button');x.className='x';x.textContent='Delete';x.onclick=()=>{notes.splice(i,1);S.set('notes',notes);drawNotes()};
-    d.append(t,b,x);noteGrid.append(d)});
-}
-drawNotes();
-
-// Study timer
-let total=25*60,left=total,tick=null;
-function show(){clock.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');ring.style.setProperty('--p',(360*(1-left/total))+'deg')}
-function stop(){clearInterval(tick);tick=null;startBtn.textContent='Start'}
-document.querySelectorAll('[data-min]').forEach(b=>b.onclick=()=>{stop();document.querySelectorAll('[data-min]').forEach(m=>m.classList.toggle('on',m===b));total=left=b.dataset.min*60;show()});
-startBtn.onclick=()=>{if(tick){stop();return}
-  startBtn.textContent='Pause';tick=setInterval(()=>{left--;if(left<=0){left=0;stop();document.title='⏰ Time is up!';try{new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=').play()}catch(e){}}show()},1000)};
-resetBtn.onclick=()=>{stop();left=total;document.title='RemindBot — My School Desk';show()};
-show();
+  // reveal on scroll
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } }), { threshold: .15 });
+  document.querySelectorAll('.rv').forEach(el => io.observe(el));
 </script>
 </body>
 </html>
-"""
-            ;
+""";
 }
