@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RemindBot — You're all set</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --paper: #eef3f8;
+            --grid: #dbe5f0;
+            --ink: #13203a;
+            --ink-soft: #4a5873;
+            --margin-red: #d9432f;
+            --marker: #ffd84a;
+            --messenger: #0a7cff;
+            --ok: #167a52;
+            --ok-bg: #dcf5e8;
+            --line: #c9d6e6;
+            --white: #ffffff;
+            --display: "Bricolage Grotesque", "Trebuchet MS", system-ui, sans-serif;
+            --body: "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
+        }
+
+        * { box-sizing: border-box; }
+        html { color-scheme: light; }
+
+        body {
+            margin: 0;
+            font-family: var(--body);
+            font-size: 17px;
+            line-height: 1.55;
+            color: var(--ink);
+            background-color: var(--paper);
+            background-image:
+                    linear-gradient(var(--grid) 1px, transparent 1px),
+                    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+            background-size: 28px 28px;
+            min-height: 100vh;
+            position: relative;
+        }
+
+        /* Notebook margin line */
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            left: clamp(14px, 4vw, 64px);
+            width: 2px;
+            background: var(--margin-red);
+            opacity: .55;
+            pointer-events: none;
+        }
+
+        a { color: inherit; }
+        :focus-visible { outline: 3px solid var(--messenger); outline-offset: 3px; border-radius: 6px; }
+
+        .wrap {
+            max-width: 1080px;
+            margin: 0 auto;
+            padding: 0 24px 72px clamp(40px, 8vw, 96px);
+        }
+
+        /* ---------- Top bar ---------- */
+        header.top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 28px 0 0;
+        }
+        .brand {
+            font-family: var(--display);
+            font-weight: 800;
+            font-size: 22px;
+            letter-spacing: -0.01em;
+            text-decoration: none;
+        }
+        .top-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--ok);
+            background: var(--ok-bg);
+            padding: 6px 12px;
+            border-radius: 999px;
+        }
+        .top-status svg { width: 16px; height: 16px; }
+
+        /* ---------- Hero ---------- */
+        .hero {
+            display: grid;
+            grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+            gap: 56px;
+            align-items: center;
+            padding: 56px 0 40px;
+        }
+        h1 {
+            font-family: var(--display);
+            font-weight: 800;
+            font-size: clamp(38px, 6vw, 64px);
+            line-height: 1.02;
+            letter-spacing: -0.025em;
+            margin: 0 0 18px;
+            max-width: 12ch;
+        }
+        .lede {
+            font-size: 19px;
+            color: var(--ink-soft);
+            margin: 0 0 28px;
+            max-width: 46ch;
+        }
+        .lede b {
+            color: var(--ink);
+            background: linear-gradient(transparent 55%, var(--marker) 55%, var(--marker) 92%, transparent 92%);
+            padding: 0 2px;
+        }
+        .actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            font: 700 16px/1 var(--body);
+            padding: 15px 22px;
+            border-radius: 12px;
+            border: 2px solid var(--ink);
+            text-decoration: none;
+            cursor: pointer;
+            transition: transform .12s ease, box-shadow .12s ease;
+        }
+        .btn-primary { background: var(--messenger); border-color: var(--messenger); color: #fff; }
+        .btn-primary:hover { box-shadow: 0 4px 0 var(--ink); transform: translateY(-2px); }
+        .btn-primary:active { transform: translateY(0); box-shadow: none; }
+        .btn svg { width: 20px; height: 20px; }
+        .link-quiet { font-weight: 700; text-underline-offset: 4px; }
+
+        /* ---------- Phone preview ---------- */
+        .phone {
+            width: 100%;
+            max-width: 340px;
+            margin: 0 auto;
+            background: var(--white);
+            border: 2px solid var(--ink);
+            border-radius: 28px;
+            box-shadow: 8px 8px 0 var(--ink);
+            overflow: hidden;
+        }
+        .phone-head {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--line);
+        }
+        .avatar {
+            width: 38px; height: 38px;
+            border-radius: 50%;
+            background: var(--marker);
+            border: 2px solid var(--ink);
+            display: grid; place-items: center;
+            font-family: var(--display);
+            font-weight: 800;
+        }
+        .phone-head strong { display: block; line-height: 1.2; }
+        .phone-head small { color: var(--ink-soft); font-size: 13px; }
+        .chat { padding: 18px 16px 22px; display: flex; flex-direction: column; gap: 10px; min-height: 290px; }
+        .stamp { text-align: center; font-size: 13px; color: var(--ink-soft); margin-bottom: 4px; }
+        .bubble { max-width: 84%; padding: 10px 14px; border-radius: 18px; font-size: 15.5px; line-height: 1.4; }
+        .bubble.bot { background: #eaeef4; border-bottom-left-radius: 6px; align-self: flex-start; }
+        .bubble.me { background: var(--messenger); color: #fff; border-bottom-right-radius: 6px; align-self: flex-end; }
+        .example-tag { text-align: center; font-size: 13px; color: var(--ink-soft); margin-top: 18px; }
+
+        /* One orchestrated moment: the scheduled reminder arrives */
+        .bubble.arrive { animation: arrive .5s .5s cubic-bezier(.2,.9,.3,1.2) both; }
+        .bubble.arrive-2 { animation-delay: 1.1s; }
+        .bubble.arrive-3 { animation-delay: 1.8s; }
+        @keyframes arrive {
+            from { opacity: 0; transform: translateY(12px) scale(.96); }
+            to   { opacity: 1; transform: none; }
+        }
+
+        /* ---------- Settings ---------- */
+        .panel {
+            background: var(--white);
+            border: 2px solid var(--ink);
+            border-radius: 18px;
+            padding: 8px 28px;
+            margin-top: 28px;
+        }
+        .row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 12px 24px;
+            align-items: center;
+            padding: 22px 0;
+        }
+        .row + .row { border-top: 1px solid var(--line); }
+        .row h2 { font-family: var(--display); font-size: 20px; margin: 0 0 2px; letter-spacing: -0.01em; }
+        .row p { margin: 0; color: var(--ink-soft); font-size: 15.5px; }
+        .badge {
+            display: inline-flex; align-items: center; gap: 6px;
+            font-size: 14px; font-weight: 700;
+            color: var(--ok);
+        }
+        .badge svg { width: 18px; height: 18px; }
+        .row .reconnect { font-size: 14px; font-weight: 700; margin-left: 14px; color: var(--ink-soft); text-underline-offset: 3px; }
+
+        .time-form { display: flex; gap: 10px; flex-wrap: wrap; }
+        .time-form input[type="time"] {
+            font: 700 18px var(--body);
+            color: var(--ink);
+            padding: 11px 14px;
+            border: 2px solid var(--ink);
+            border-radius: 10px;
+            background: var(--paper);
+        }
+        .btn-save { background: var(--ink); color: #fff; border-color: var(--ink); padding: 12px 20px; }
+        .btn-save:hover { background: #0b1427; }
+
+        .saved {
+            display: none;
+            margin: 16px 0 0;
+            padding: 12px 16px;
+            border-radius: 12px;
+            background: var(--ok-bg);
+            color: var(--ok);
+            font-weight: 700;
+            font-size: 15.5px;
+        }
+        body[data-saved="true"] .saved { display: block; }
+
+        /* ---------- Commands ---------- */
+        .commands { margin: 44px 0 0; }
+        .commands h2 { font-family: var(--display); font-size: 26px; letter-spacing: -0.015em; margin: 0 0 6px; }
+        .commands > p { color: var(--ink-soft); margin: 0 0 20px; }
+        .cmd-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; max-width: 640px; }
+        .cmd-list li { display: grid; grid-template-columns: 120px 1fr; gap: 16px; align-items: center; }
+        .chip {
+            justify-self: start;
+            background: var(--messenger);
+            color: #fff;
+            font-weight: 700;
+            padding: 7px 16px;
+            border-radius: 18px 18px 6px 18px;
+        }
+
+        footer { margin-top: 56px; color: var(--ink-soft); font-size: 14.5px; max-width: 60ch; }
+
+        /* ---------- Small screens ---------- */
+        @media (max-width: 860px) {
+            .hero { grid-template-columns: 1fr; gap: 40px; padding-top: 36px; }
+            h1 { max-width: none; }
+        }
+        @media (max-width: 560px) {
+            body { font-size: 16px; }
+            .wrap { padding-right: 18px; }
+            .panel { padding: 4px 18px; }
+            .row { grid-template-columns: 1fr; }
+            .cmd-list li { grid-template-columns: 1fr; gap: 6px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .bubble.arrive { animation: none; }
+            .btn { transition: none; }
+        }
+    </style>
+</head>
+<body data-saved="{{SAVED}}">
+<div class="wrap">
+
+    <header class="top">
+        <a class="brand" href="/landing">RemindBot</a>
+        <span class="top-status">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+        Both accounts connected
+      </span>
+    </header>
+
+    <main>
+        <section class="hero">
+            <div>
+                <h1>You're connected. Reminders are on.</h1>
+                <p class="lede">Every day at <b>{{REMINDER_TIME_12H}}</b>, RemindBot messages you on Messenger with your next Google Classroom deadline. You don't need to reply or open anything.</p>
+                <div class="actions">
+                    <a class="btn btn-primary" href="{{MESSENGER_URL}}" target="_blank" rel="noopener">
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.4 2 2 6.2 2 11.5c0 2.9 1.3 5.4 3.4 7.1V22l3.1-1.7c1 .3 2.2.4 3.5.4 5.6 0 10-4.2 10-9.5S17.600 2 12 2zm1 12.800l-2.500-2.700-4.900 2.700 5.400-5.700 2.600 2.700 4.800-2.700-5.400 5.700z"/></svg>
+                        Open Messenger
+                    </a>
+                    <a class="link-quiet" href="#time">Change reminder time</a>
+                </div>
+            </div>
+
+            <div>
+                <div class="phone" role="img" aria-label="Example of a RemindBot reminder in Messenger">
+                    <div class="phone-head">
+                        <div class="avatar" aria-hidden="true">R</div>
+                        <div><strong>RemindBot</strong><small>Messenger</small></div>
+                    </div>
+                    <div class="chat">
+                        <div class="stamp">Today, {{REMINDER_TIME_12H}}</div>
+                        <div class="bubble bot arrive">⏰ Next up: Science — Lab Report 3, due Friday 11:59 PM</div>
+                        <div class="bubble me arrive arrive-2">reminders</div>
+                        <div class="bubble bot arrive arrive-3">⏰ Next up: Science — Lab Report 3, due Friday 11:59 PM</div>
+                    </div>
+                </div>
+                <p class="example-tag">Example message. Yours will show your own deadlines.</p>
+            </div>
+        </section>
+
+        <div class="panel">
+            <div class="row">
+                <div>
+                    <h2>Facebook Messenger</h2>
+                    <p>Where your reminders get delivered.</p>
+                </div>
+                <div>
+            <span class="badge">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+              Connected
+            </span>
+                    <a class="reconnect" href="/auth/facebook">Reconnect</a>
+                </div>
+            </div>
+
+            <div class="row">
+                <div>
+                    <h2>School Google account</h2>
+                    <p>RemindBot reads your courses and your own submissions only.</p>
+                </div>
+                <div>
+            <span class="badge">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+              Connected
+            </span>
+                    <a class="reconnect" href="/auth/google">Reconnect</a>
+                </div>
+            </div>
+
+            <div class="row" id="time">
+                <div>
+                    <h2>Daily reminder time</h2>
+                    <p>Philippine time. Pick when you want your deadline message.</p>
+                </div>
+                <form class="time-form" method="POST" action="/connect/time">
+                    <label for="time-input" class="sr-only" style="position:absolute;left:-9999px">Reminder time</label>
+                    <input id="time-input" type="time" name="time" value="{{REMINDER_TIME}}" required>
+                    <button type="submit" class="btn btn-save">Save time</button>
+                </form>
+            </div>
+        </div>
+
+        <p class="saved" role="status">Reminder time saved: {{REMINDER_TIME_12H}}. Your next reminder will arrive then.</p>
+
+        <section class="commands">
+            <h2>Need it sooner? Message the page.</h2>
+            <p>Type either word in Messenger.</p>
+            <ul class="cmd-list">
+                <li><span class="chip">reminders</span><span>Get your next deadline right now.</span></li>
+                <li><span class="chip">login</span><span>Get a fresh link to this page if you get logged out.</span></li>
+            </ul>
+        </section>
+    </main>
+
+    <footer>
+        You can remove RemindBot's access any time from your Google Account settings under Security, then Third-party access.
+    </footer>
+</div>
+</body>
+</html>

@@ -56,6 +56,8 @@ public class Main {
     // One-time code sent in Messenger -> PSID (so the website knows which student is logging in)
     private static final Map<String, String> psidByLinkCode = new ConcurrentHashMap<>();
     private static volatile String latestMessengerPsid = "";
+    // OAuth codes already handled (Facebook/Google accept each code only once) -> time first seen
+    private static final Map<String, Long> usedOauthCodes = new ConcurrentHashMap<>();
 
     public static void main(String[] args) throws Exception {
         Map<String, String> env = loadDotEnv(Path.of(".env"));
@@ -316,6 +318,11 @@ public class Main {
                                 "This Facebook login link expired or was already used. Go back to the home page and click Continue with Facebook again.");
                         return;
                     }
+                    // Same code twice (page reload, Back button, double request): don't fail, just continue
+                    if (!claimOauthCode("fb:" + code)) {
+                        redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
+                        return;
+                    }
 
                     String tokenUrl = "https://graph.facebook.com/" + graphVersion + "/oauth/access_token"
                             + "?client_id=" + urlEncode(facebookAppId)
@@ -329,6 +336,10 @@ public class Main {
                     String fbUserToken = extractJsonString(tokenRes.body(), "access_token");
 
                     if (fbUserToken == null || fbUserToken.isBlank()) {
+                        if (facebookDoneSessions.contains(sessionId)) {
+                            redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
+                            return;
+                        }
                         sendText(exchange, 400, "text/plain; charset=UTF-8",
                                 "Facebook did not accept the login code (it may have been used already). "
                                         + "Go back to the home page and try again.\n" + tokenRes.body());
@@ -400,6 +411,10 @@ public class Main {
                     if (code == null || code.isBlank() || sessionId == null) {
                         sendText(exchange, 400, "text/plain; charset=UTF-8",
                                 "This Google login link expired or was already used. Go back to the home page and click Continue with Google again.");
+                        return;
+                    }
+                    if (!claimOauthCode("gg:" + code)) {
+                        redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
                         return;
                     }
 
@@ -531,6 +546,13 @@ public class Main {
     }
 
     // ---------- Landing page helpers ----------
+
+    /** True the first time a login code is seen, false if it was already handled. */
+    private static boolean claimOauthCode(String key) {
+        long now = Instant.now().getEpochSecond();
+        usedOauthCodes.values().removeIf(t -> t < now - 1800);
+        return usedOauthCodes.putIfAbsent(key, now) == null;
+    }
 
     /** True once this browser session has finished BOTH Facebook and Google login. */
     private static boolean isFullyConnected(String sessionId, LinkStore store) {
