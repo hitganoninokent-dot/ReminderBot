@@ -569,13 +569,9 @@ public class Main {
     }
 
     /** Reads landing.html from the jar/classpath (src/main/resources), or from the working folder. */
-    private static String loadLandingHtml() throws IOException {
-        try (var in = Main.class.getResourceAsStream("/landing.html")) {
-            if (in != null) {
-                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            }
-        }
-        return Files.readString(Path.of("landing.html"), StandardCharsets.UTF_8);
+    /** Returns the built-in landing page. */
+    private static String loadLandingHtml() {
+        return LandingPage.HTML;
     }
 
     private static String to12Hour(String hhmm) {
