@@ -7,8 +7,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,224 +22,218 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
+/**
+ * Talks to the Google Classroom API as the student and builds the reminder message.
+ *
+ * Rule used: find the assignment the student turned in most recently, then show the
+ * next upcoming deadline that is due after it. If there is none after it, show the
+ * soonest upcoming deadline that is not turned in yet.
+ */
 public class ClassroomService {
-    private static final DateTimeFormatter LETTER_DATE_FORMAT =
-            DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH);
+    private static final String API = "https://classroom.googleapis.com/v1";
+    private static final DateTimeFormatter DUE_FORMAT =
+            DateTimeFormatter.ofPattern("EEE, MMM d 'at' h:mm a", Locale.ENGLISH);
 
-    private record CourseInfo(String id, String name) {
+    private final HttpClient http;
+    private final ZoneId zone;
+
+    public ClassroomService(HttpClient http, ZoneId zone) {
+        this.http = http;
+        this.zone = zone;
     }
 
-    private record WorkItem(String id, String title, LocalDate dueDate) {
+    /** One assignment with its due time and the student's submission state. */
+    private record Item(String title, String course, Instant due, String state, Instant updated) {
+        boolean turnedIn() {
+            return "TURNED_IN".equals(state) || "RETURNED".equals(state);
+        }
     }
 
-    private record SubmissionInfo(String courseWorkId, String state, Instant updateTime) {
+    private static class AuthException extends IOException {
+        AuthException(String message) {
+            super(message);
+        }
     }
 
-    private record CandidateDeadline(String subject, String taskTitle, LocalDate dueDate) {
-    }
-
-    private final HttpClient client;
-
-    public ClassroomService(HttpClient client) {
-        this.client = client;
-    }
-
-    public String getNextDeadlineAfterNewestTurnedIn(String googleToken, String prefix)
+    public String getNextDeadlineAfterNewestTurnedIn(String token, String prefix)
             throws IOException, InterruptedException {
-        if (googleToken == null || googleToken.isBlank()) {
-            return "Please link your Google Classroom account first on the connect page.";
+        if (token == null || token.isBlank()) {
+            return prefix + "I can't see your Google Classroom yet. Message \"login\" to connect your school Google account.";
         }
+        try {
+            List<Item> items = loadItems(token);
+            Instant now = Instant.now();
 
-        HttpRequest coursesReq = HttpRequest.newBuilder()
-                .uri(URI.create("https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=20"))
-                .header("Authorization", "Bearer " + googleToken)
-                .GET()
-                .build();
+            Item newestTurnedIn = items.stream()
+                    .filter(Item::turnedIn)
+                    .filter(i -> i.updated() != null)
+                    .max(Comparator.comparing(Item::updated))
+                    .orElse(null);
 
-        HttpResponse<String> coursesRes = client.send(coursesReq, HttpResponse.BodyHandlers.ofString());
-        if (coursesRes.statusCode() != 200) {
-            return "Could not read Google Classroom (HTTP " + coursesRes.statusCode() + "). Relink your Google account.";
-        }
-
-        List<CourseInfo> courses = extractCourses(coursesRes.body());
-        if (courses.isEmpty()) {
-            return "Next deadline: None scheduled.";
-        }
-
-        Instant newestTurnedInTime = null;
-        LocalDate newestTurnedInDue = null;
-        List<CandidateDeadline> undoneDated = new ArrayList<>();
-
-        for (CourseInfo course : courses) {
-            if (course.id() == null || course.id().isBlank()) continue;
-            String subject = cutText(course.name() == null ? "Course" : course.name(), 28);
-
-            HttpRequest workReq = HttpRequest.newBuilder()
-                    .uri(URI.create("https://classroom.googleapis.com/v1/courses/"
-                            + URLEncoder.encode(course.id(), StandardCharsets.UTF_8) + "/courseWork?pageSize=20"))
-                    .header("Authorization", "Bearer " + googleToken)
-                    .GET()
-                    .build();
-
-            HttpResponse<String> workRes = client.send(workReq, HttpResponse.BodyHandlers.ofString());
-            if (workRes.statusCode() != 200) continue;
-
-            List<WorkItem> items = extractWorkItems(workRes.body());
-            if (items.isEmpty()) continue;
-
-            Map<String, WorkItem> workById = new HashMap<>();
-            for (WorkItem w : items) {
-                if (w.id() != null) workById.put(w.id(), w);
+            List<Item> upcoming = new ArrayList<>();
+            for (Item i : items) {
+                if (!i.turnedIn() && i.due() != null && !i.due().isBefore(now)) upcoming.add(i);
             }
+            upcoming.sort(Comparator.comparing(Item::due));
 
-            List<SubmissionInfo> subs = fetchSubmissions(googleToken, course.id());
-            Map<String, String> stateByWork = new HashMap<>();
-
-            for (SubmissionInfo sub : subs) {
-                if (sub.courseWorkId() != null && sub.state() != null) {
-                    stateByWork.put(sub.courseWorkId(), sub.state());
-                }
-                boolean isDone = "TURNED_IN".equals(sub.state()) || "RETURNED".equals(sub.state());
-                if (isDone && sub.updateTime() != null) {
-                    if (newestTurnedInTime == null || sub.updateTime().isAfter(newestTurnedInTime)) {
-                        newestTurnedInTime = sub.updateTime();
-                        WorkItem turnedWork = workById.get(sub.courseWorkId());
-                        if (turnedWork != null && turnedWork.dueDate() != null) {
-                            newestTurnedInDue = turnedWork.dueDate();
-                        }
+            Item next = null;
+            if (newestTurnedIn != null && newestTurnedIn.due() != null) {
+                for (Item i : upcoming) {
+                    if (i.due().isAfter(newestTurnedIn.due())) {
+                        next = i;
+                        break;
                     }
                 }
             }
+            if (next == null && !upcoming.isEmpty()) next = upcoming.get(0);
 
-            for (WorkItem item : items) {
-                if (item.title() == null || item.title().isBlank() || item.dueDate() == null) continue;
-                String st = stateByWork.get(item.id());
-                if ("TURNED_IN".equals(st) || "RETURNED".equals(st)) continue;
-                undoneDated.add(new CandidateDeadline(subject, cutText(item.title(), 44), item.dueDate()));
+            if (next == null) {
+                return prefix + "No upcoming deadlines in Google Classroom right now. Nice work!";
             }
-        }
 
-        if (undoneDated.isEmpty()) {
-            return "Next deadline: None scheduled.";
-        }
-
-        undoneDated.sort(Comparator.comparing(CandidateDeadline::dueDate));
-        CandidateDeadline chosen = null;
-        if (newestTurnedInDue != null) {
-            for (CandidateDeadline c : undoneDated) {
-                if (!c.dueDate().isBefore(newestTurnedInDue)) {
-                    chosen = c;
-                    break;
-                }
+            StringBuilder sb = new StringBuilder(prefix);
+            sb.append("Next deadline: ").append(next.title()).append('\n');
+            sb.append("Course: ").append(next.course()).append('\n');
+            sb.append("Due: ").append(formatDue(next.due())).append(" (").append(relative(now, next.due())).append(')');
+            if (newestTurnedIn != null) {
+                sb.append("\n\nLast turned in: ").append(newestTurnedIn.title())
+                        .append(" (").append(newestTurnedIn.course()).append(')');
             }
+            return sb.toString();
+        } catch (AuthException e) {
+            System.err.println("[Classroom] Auth problem: " + e.getMessage());
+            return prefix + "Google Classroom no longer lets me in. Message \"login\" and connect your school Google account again.";
+        } catch (InterruptedException e) {
+            throw e;
+        } catch (IOException e) {
+            System.err.println("[Classroom] Error: " + e.getMessage());
+            return prefix + "I couldn't reach Google Classroom just now. Try again in a minute.";
         }
-        if (chosen == null) {
-            chosen = undoneDated.getFirst();
-        }
-
-        return prefix + "Next Deadline\n"
-                + "Subject: " + chosen.subject() + "\n"
-                + "Task: " + chosen.taskTitle() + "\n"
-                + "Due: " + chosen.dueDate().format(LETTER_DATE_FORMAT);
     }
 
-    private List<SubmissionInfo> fetchSubmissions(String googleToken, String courseId)
+    // ---------- Loading data ----------
+
+    private List<Item> loadItems(String token) throws IOException, InterruptedException {
+        List<Item> result = new ArrayList<>();
+
+        List<Map<String, Object>> courses =
+                listAll(token, API + "/courses?studentId=me&courseStates=ACTIVE&pageSize=100", "courses");
+
+        for (Map<String, Object> course : courses) {
+            String courseId = Json.str(course, "id");
+            if (courseId == null) continue;
+            String courseName = Json.str(course, "name");
+            if (courseName == null) courseName = "Course";
+
+            Map<String, Object[]> workById = new HashMap<>(); // id -> {title, due}
+            for (Map<String, Object> w : listAll(token,
+                    API + "/courses/" + enc(courseId) + "/courseWork?pageSize=100", "courseWork")) {
+                String id = Json.str(w, "id");
+                if (id == null) continue;
+                String title = Json.str(w, "title");
+                workById.put(id, new Object[]{title == null ? "Untitled" : title, parseDue(w)});
+            }
+
+            for (Map<String, Object> sub : listAll(token,
+                    API + "/courses/" + enc(courseId) + "/courseWork/-/studentSubmissions?userId=me&pageSize=100",
+                    "studentSubmissions")) {
+                Object[] work = workById.get(Json.str(sub, "courseWorkId"));
+                if (work == null) continue;
+                String state = Json.str(sub, "state");
+                Instant updated = parseInstant(Json.str(sub, "updateTime"));
+                result.add(new Item((String) work[0], courseName, (Instant) work[1], state, updated));
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> listAll(String token, String baseUrl, String listKey)
             throws IOException, InterruptedException {
-        List<SubmissionInfo> subs = new ArrayList<>();
-        HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create("https://classroom.googleapis.com/v1/courses/"
-                        + URLEncoder.encode(courseId, StandardCharsets.UTF_8)
-                        + "/courseWork/-/studentSubmissions?userId=me&pageSize=50"))
-                .header("Authorization", "Bearer " + googleToken)
-                .GET()
-                .build();
-
-        HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
-        if (res.statusCode() != 200) return subs;
-
-        Matcher m = Pattern.compile("\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}").matcher(res.body());
-        while (m.find()) {
-            String block = m.group();
-            String workId = extractJsonString(block, "courseWorkId");
-            String state = extractJsonString(block, "state");
-            String upd = extractJsonString(block, "updateTime");
-            Instant instant = null;
-            if (upd != null && !upd.isBlank()) {
-                try {
-                    instant = Instant.parse(upd);
-                } catch (Exception ignored) {
-                }
-            }
-            if (workId != null && state != null) {
-                subs.add(new SubmissionInfo(workId, state, instant));
-            }
-        }
-        return subs;
+        List<Map<String, Object>> all = new ArrayList<>();
+        String pageToken = null;
+        int pages = 0;
+        do {
+            String url = baseUrl + (pageToken == null ? "" : "&pageToken=" + enc(pageToken));
+            Map<String, Object> page = get(token, url);
+            for (Object o : Json.asList(page.get(listKey))) all.add(Json.asObject(o));
+            pageToken = Json.str(page, "nextPageToken");
+        } while (pageToken != null && !pageToken.isBlank() && ++pages < 20);
+        return all;
     }
 
-    private static List<CourseInfo> extractCourses(String json) {
-        List<CourseInfo> list = new ArrayList<>();
-        if (json == null || json.isBlank()) return list;
-        Matcher m = Pattern.compile("\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}").matcher(json);
-        while (m.find()) {
-            String block = m.group();
-            String id = extractJsonString(block, "id");
-            String name = extractJsonString(block, "name");
-            if (id != null && name != null) {
-                list.add(new CourseInfo(id, name));
-            }
+    private Map<String, Object> get(String token, String url) throws IOException, InterruptedException {
+        HttpResponse<String> res = http.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create(url))
+                        .header("Authorization", "Bearer " + token)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        int code = res.statusCode();
+        if (code == 401 || code == 403) {
+            throw new AuthException("HTTP " + code + ": " + shorten(res.body()));
         }
-        return list;
+        if (code < 200 || code >= 300) {
+            throw new IOException("HTTP " + code + ": " + shorten(res.body()));
+        }
+        return Json.parseObject(res.body());
     }
 
-    private static List<WorkItem> extractWorkItems(String json) {
-        List<WorkItem> list = new ArrayList<>();
-        if (json == null || json.isBlank()) return list;
-        Matcher m = Pattern.compile("\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}").matcher(json);
-        while (m.find()) {
-            String block = m.group();
-            String id = extractJsonString(block, "id");
-            String title = extractJsonString(block, "title");
-            LocalDate due = extractDueDate(block);
-            if (title != null) {
-                list.add(new WorkItem(id, title, due));
-            }
-        }
-        return list;
-    }
+    // ---------- Dates ----------
 
-    private static LocalDate extractDueDate(String block) {
-        Matcher m = Pattern.compile("\"dueDate\"\\s*:\\s*\\{([^}]*)\\}").matcher(block);
-        if (!m.find()) return null;
-        String dueObj = m.group(1);
-        Integer y = extractJsonInt(dueObj, "year");
-        Integer mo = extractJsonInt(dueObj, "month");
-        Integer d = extractJsonInt(dueObj, "day");
-        if (y == null || mo == null || d == null) return null;
+    /** Classroom sends due date and time in UTC. A date with no time means end of day (local time). */
+    private Instant parseDue(Map<String, Object> work) {
+        Map<String, Object> d = Json.asObject(work.get("dueDate"));
+        if (!d.containsKey("year") || !d.containsKey("month") || !d.containsKey("day")) return null;
         try {
-            return LocalDate.of(y, mo, d);
-        } catch (Exception ignored) {
+            LocalDate date = LocalDate.of(
+                    (int) Json.num(d, "year", 0), (int) Json.num(d, "month", 1), (int) Json.num(d, "day", 1));
+            Object timeObj = work.get("dueTime");
+            if (timeObj == null) {
+                return ZonedDateTime.of(LocalDateTime.of(date, LocalTime.of(23, 59)), zone).toInstant();
+            }
+            Map<String, Object> t = Json.asObject(timeObj);
+            LocalTime time = LocalTime.of((int) Json.num(t, "hours", 0), (int) Json.num(t, "minutes", 0));
+            return LocalDateTime.of(date, time).toInstant(ZoneOffset.UTC);
+        } catch (RuntimeException e) {
             return null;
         }
     }
 
-    private static Integer extractJsonInt(String json, String key) {
-        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(\\d+)").matcher(json);
-        return m.find() ? Integer.parseInt(m.group(1)) : null;
+    private static Instant parseInstant(String s) {
+        if (s == null) return null;
+        try {
+            return Instant.parse(s);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
-    private static String extractJsonString(String json, String key) {
-        if (json == null) return null;
-        Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
-        return m.find() ? m.group(1).replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n") : null;
+    private String formatDue(Instant due) {
+        return due.atZone(zone).format(DUE_FORMAT);
     }
 
-    private static String cutText(String text, int maxLen) {
-        if (text == null) return "";
-        String cleaned = text.replaceAll("\\s+", " ").trim();
-        return cleaned.length() <= maxLen ? cleaned : cleaned.substring(0, Math.max(1, maxLen - 1)).trim() + "…";
+    private static String relative(Instant now, Instant due) {
+        Duration d = Duration.between(now, due);
+        long days = d.toDays();
+        if (days >= 2) return "in " + days + " days";
+        if (days == 1) return "tomorrow";
+        long hours = d.toHours();
+        if (hours >= 1) return "in " + hours + (hours == 1 ? " hour" : " hours");
+        long minutes = Math.max(1, d.toMinutes());
+        return "in " + minutes + (minutes == 1 ? " minute" : " minutes");
+    }
+
+    // ---------- Small helpers ----------
+
+    private static String enc(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8);
+    }
+
+    private static String shorten(String s) {
+        if (s == null) return "";
+        String one = s.replace('\n', ' ').trim();
+        return one.length() > 300 ? one.substring(0, 300) + "…" : one;
     }
 }

@@ -26,7 +26,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -47,6 +49,8 @@ public class Main {
 
     // sessionId -> student's account key (Messenger PSID, or fb_/student_ fallback)
     private static final Map<String, String> accountKeyBySession = new ConcurrentHashMap<>();
+    // Sessions that finished Facebook login (or came in through the Messenger "login" link)
+    private static final Set<String> facebookDoneSessions = ConcurrentHashMap.newKeySet();
     // OAuth "state" -> sessionId
     private static final Map<String, String> sessionByOauthState = new ConcurrentHashMap<>();
     // One-time code sent in Messenger -> PSID (so the website knows which student is logging in)
@@ -73,6 +77,8 @@ public class Main {
 
         String messengerPageToken = getEnv(env, "MESSENGER_PAGE_ACCESS_TOKEN", "");
         String messengerVerifyToken = getEnv(env, "MESSENGER_VERIFY_TOKEN", "");
+        // Where the "Open Messenger" button on the landing page goes, e.g. https://m.me/YourPageName
+        String messengerUrl = getEnv(env, "MESSENGER_PAGE_URL", "https://www.messenger.com");
         // Key used to sign OAuth "state" so logins survive server restarts
         stateKey = getEnv(env, "STATE_SECRET",
                 facebookAppSecret + "|" + googleClientSecret + "|remindbot").getBytes(StandardCharsets.UTF_8);
@@ -80,7 +86,7 @@ public class Main {
         LinkStore linkStore = new LinkStore(dataDir.resolve("student_links.json"));
 
         try (HttpClient httpClient = HttpClient.newHttpClient()) {
-            ClassroomService classroomService = new ClassroomService(httpClient);
+            ClassroomService classroomService = new ClassroomService(httpClient, zone);
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
             // Checks every 10s so each student's HH:mm reminder fires automatically
@@ -142,13 +148,44 @@ public class Main {
                 }
                 String sessionId = getOrCreateSession(exchange);
                 accountKeyBySession.put(sessionId, psid);
+                facebookDoneSessions.add(sessionId);
                 linkStore.getOrCreate(psid);
-                redirect(exchange, "/");
+                redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
+            });
+
+            // Landing page: shown once the student is logged in with BOTH Facebook and Google
+            server.createContext("/landing", exchange -> {
+                try {
+                    String sessionId = getOrCreateSession(exchange);
+                    if (!isFullyConnected(sessionId, linkStore)) {
+                        redirect(exchange, "/");
+                        return;
+                    }
+                    StudentLink link = linkStore.get(accountKeyBySession.get(sessionId));
+                    String time = link.getReminderTime();
+                    boolean saved = "1".equals(parseQuery(exchange.getRequestURI().getRawQuery()).get("saved"));
+
+                    String html = loadLandingHtml()
+                            .replace("{{REMINDER_TIME}}", escapeHtml(time))
+                            .replace("{{REMINDER_TIME_12H}}", escapeHtml(to12Hour(time)))
+                            .replace("{{SAVED}}", saved ? "true" : "false")
+                            .replace("{{MESSENGER_URL}}", escapeHtml(messengerUrl));
+                    sendText(exchange, 200, "text/html; charset=UTF-8", html);
+                } catch (Exception e) {
+                    sendText(exchange, 500, "text/plain; charset=UTF-8", "Error: " + e.getMessage());
+                }
             });
 
             // Student login page
             server.createContext("/", exchange -> {
                 String sessionId = getOrCreateSession(exchange);
+
+                // Already logged in with both -> go straight to the landing page
+                if (isFullyConnected(sessionId, linkStore)) {
+                    redirect(exchange, "/landing");
+                    return;
+                }
+
                 String accountKey = accountKeyBySession.get(sessionId);
                 StudentLink link = (accountKey != null) ? linkStore.get(accountKey) : null;
 
@@ -299,22 +336,21 @@ public class Main {
                     }
 
                     String fbId = "fb_user";
-                    if (fbUserToken != null && !fbUserToken.isBlank()) {
-                        HttpResponse<String> meRes = httpClient.send(
-                                HttpRequest.newBuilder()
-                                        .uri(URI.create("https://graph.facebook.com/" + graphVersion
-                                                + "/me?fields=id&access_token=" + urlEncode(fbUserToken)))
-                                        .GET().build(),
-                                HttpResponse.BodyHandlers.ofString());
-                        String parsedId = extractJsonString(meRes.body(), "id");
-                        if (parsedId != null && !parsedId.isBlank()) {
-                            fbId = "fb_" + parsedId;
-                        }
+                    HttpResponse<String> meRes = httpClient.send(
+                            HttpRequest.newBuilder()
+                                    .uri(URI.create("https://graph.facebook.com/" + graphVersion
+                                            + "/me?fields=id&access_token=" + urlEncode(fbUserToken)))
+                                    .GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    String parsedId = extractJsonString(meRes.body(), "id");
+                    if (parsedId != null && !parsedId.isBlank()) {
+                        fbId = "fb_" + parsedId;
                     }
 
                     String key = resolveAccountKey(sessionId, fbId, linkStore);
+                    facebookDoneSessions.add(sessionId);
                     System.out.println("[Facebook Login] Session bound to " + key);
-                    redirect(exchange, "/");
+                    redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     sendText(exchange, 500, "text/plain; charset=UTF-8", "Interrupted: " + e.getMessage());
@@ -395,7 +431,7 @@ public class Main {
                     linkStore.saveGoogleTokens(key, accessToken, refreshToken, expiry);
                     System.out.println("[Google Login] Bound Classroom token to " + key
                             + (refreshToken == null ? " (no refresh token)" : " (with refresh token)"));
-                    redirect(exchange, "/");
+                    redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     sendText(exchange, 500, "text/plain; charset=UTF-8", "Interrupted: " + e.getMessage());
@@ -418,7 +454,7 @@ public class Main {
                     String key = resolveAccountKey(sessionId, "student_" + sessionId, linkStore);
                     linkStore.saveReminderTime(key, time);
                     System.out.println("[Time Saved] " + key + " -> " + linkStore.getOrCreate(key).getReminderTime());
-                    redirect(exchange, "/?saved=1");
+                    redirect(exchange, isFullyConnected(sessionId, linkStore) ? "/landing?saved=1" : "/?saved=1");
                 } catch (Exception e) {
                     sendText(exchange, 500, "text/plain; charset=UTF-8", "Error: " + e.getMessage());
                 }
@@ -494,6 +530,42 @@ public class Main {
         }
     }
 
+    // ---------- Landing page helpers ----------
+
+    /** True once this browser session has finished BOTH Facebook and Google login. */
+    private static boolean isFullyConnected(String sessionId, LinkStore store) {
+        if (!facebookDoneSessions.contains(sessionId)) return false;
+        String key = accountKeyBySession.get(sessionId);
+        if (key == null) return false;
+        StudentLink link = store.get(key);
+        return link != null && link.hasGoogle();
+    }
+
+    /** Where to send the student after a login step: the landing page if both are done, else the login page. */
+    private static String nextPageAfterLogin(String sessionId, LinkStore store) {
+        return isFullyConnected(sessionId, store) ? "/landing" : "/";
+    }
+
+    /** Reads landing.html from the jar/classpath (src/main/resources), or from the working folder. */
+    private static String loadLandingHtml() throws IOException {
+        try (var in = Main.class.getResourceAsStream("/landing.html")) {
+            if (in != null) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+        return Files.readString(Path.of("landing.html"), StandardCharsets.UTF_8);
+    }
+
+    private static String to12Hour(String hhmm) {
+        try {
+            return LocalTime.parse(hhmm).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH));
+        } catch (Exception e) {
+            return hhmm;
+        }
+    }
+
+    // ---------- Google tokens ----------
+
     /** Returns a valid Google access token, refreshing it with the refresh token when expired. */
     private static String freshGoogleToken(HttpClient client, LinkStore store, StudentLink link) {
         if (link == null) return "";
@@ -542,6 +614,8 @@ public class Main {
         return "";
     }
 
+    // ---------- Accounts and sessions ----------
+
     /** Decides which account key this browser session belongs to, and remembers it. */
     private static String resolveAccountKey(String sessionId, String fallbackKey, LinkStore store) {
         String existing = accountKeyBySession.get(sessionId);
@@ -556,6 +630,19 @@ public class Main {
         } else {
             key = fallbackKey;
         }
+
+        // If the session moves to a different key (for example Google was done first under a
+        // temporary student_ key), carry the Google tokens over so the student stays connected.
+        if (existing != null && !existing.isBlank() && !existing.equals(key)) {
+            StudentLink old = store.get(existing);
+            StudentLink current = store.getOrCreate(key);
+            if (old != null && old.hasGoogle() && !current.hasGoogle()) {
+                String rt = old.getGoogleRefreshToken();
+                store.saveGoogleTokens(key, old.getGoogleAccessToken(),
+                        (rt == null || rt.isBlank()) ? null : rt, old.getGoogleTokenExpiry());
+            }
+        }
+
         accountKeyBySession.put(sessionId, key);
         store.getOrCreate(key);
         return key;
@@ -636,6 +723,8 @@ public class Main {
             throw new IllegalStateException(e);
         }
     }
+
+    // ---------- HTTP helpers ----------
 
     private static void redirect(HttpExchange exchange, String location) throws IOException {
         exchange.getResponseHeaders().set("Location", location);
