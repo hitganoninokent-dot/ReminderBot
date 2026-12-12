@@ -28,8 +28,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class Main {
-    private static final String GRAPH_API_VERSION = "v27.0";
-    private static final DateTimeFormatter HM_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+    public static final String GRAPH_API_VERSION = "v27.0";
+    public static final DateTimeFormatter HM_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
     private static final Map<String, String> accountKeyBySession = new ConcurrentHashMap<>();
     private static volatile String latestMessengerPsid = "";
@@ -487,10 +487,7 @@ public class Main {
                     String lower = rawMsg.toLowerCase();
 
                     String accountKey = resolveAccountKey(cookies, sessionId, linkStore);
-                    StudentLink link = (accountKey != null) ? linkStore.get(accountKey) : null;
-                    String token = (link != null && !link.getGoogleAccessToken().isBlank())
-                            ? link.getGoogleAccessToken()
-                            : findAnyLinkedGoogleToken(linkStore);
+                    String token = findAnyLinkedGoogleToken(accountKey, linkStore);
 
                     String reply;
                     if (lower.isEmpty()) {
@@ -547,10 +544,7 @@ public class Main {
 
                             String trimmed = text.trim().toLowerCase();
                             if (trimmed.equals("reminders") || trimmed.equals("reminder") || trimmed.equals("due")) {
-                                StudentLink link = linkStore.get(senderId);
-                                String token = (link != null && !link.getGoogleAccessToken().isBlank())
-                                        ? link.getGoogleAccessToken()
-                                        : findAnyLinkedGoogleToken(linkStore);
+                                String token = findAnyLinkedGoogleToken(senderId, linkStore);
                                 String reply = classroomService.getNextDeadlineAfterNewestTurnedIn(token, "");
                                 sendMessengerText(httpClient, messengerPageToken, senderId, reply);
                             } else {
@@ -579,7 +573,7 @@ public class Main {
         }
     }
 
-    private static String buildMessengerChatUrl(String pageUsername, String pageId) {
+    public static String buildMessengerChatUrl(String pageUsername, String pageId) {
         if (pageUsername != null && !pageUsername.isBlank()) {
             return "https://m.me/" + pageUsername.trim().replaceAll("^@+", "");
         }
@@ -589,7 +583,7 @@ public class Main {
         return "";
     }
 
-    private static String extractSessionFromState(String state, HttpExchange exchange) {
+    public static String extractSessionFromState(String state, HttpExchange exchange) {
         if (state != null && (state.startsWith("fb:") || state.startsWith("gg:"))) {
             String[] parts = state.split(":");
             if (parts.length >= 2 && !parts[1].isBlank()) {
@@ -599,7 +593,7 @@ public class Main {
         return getOrCreateSession(exchange);
     }
 
-    private static String resolveAccountKey(Map<String, String> cookies, String sessionId, LinkStore linkStore) {
+    public static String resolveAccountKey(Map<String, String> cookies, String sessionId, LinkStore linkStore) {
         String inMem = accountKeyBySession.get(sessionId);
         if (inMem != null && !inMem.isBlank()) {
             return inMem;
@@ -616,7 +610,10 @@ public class Main {
         return null;
     }
 
-    private static String findAnyLinkedGoogleToken(LinkStore linkStore) {
+    public static String findAnyLinkedGoogleToken(LinkStore linkStore) {
+        if (linkStore == null) {
+            return "";
+        }
         for (StudentLink s : linkStore.allLinks()) {
             if (!s.getGoogleAccessToken().isBlank()) {
                 return s.getGoogleAccessToken();
@@ -625,7 +622,37 @@ public class Main {
         return "";
     }
 
-    private static String getOrCreateSession(HttpExchange exchange) {
+    public static String findAnyLinkedGoogleToken(String accountKey, LinkStore linkStore) {
+        if (accountKey != null && !accountKey.isBlank() && linkStore != null) {
+            StudentLink direct = linkStore.get(accountKey);
+            if (direct != null && !direct.getGoogleAccessToken().isBlank()) {
+                return direct.getGoogleAccessToken();
+            }
+        }
+        return findAnyLinkedGoogleToken(linkStore);
+    }
+
+    public static String findAnyLinkedGoogleToken(Object a, Object b) {
+        if (b instanceof LinkStore ls) {
+            return findAnyLinkedGoogleToken(a instanceof String s ? s : null, ls);
+        }
+        if (a instanceof LinkStore ls) {
+            return findAnyLinkedGoogleToken(ls);
+        }
+        return "";
+    }
+
+    public static String findAnyLinkedGoogleToken(Object a, Object b, Object c) {
+        if (b instanceof LinkStore ls) {
+            return findAnyLinkedGoogleToken(a instanceof String s ? s : null, ls);
+        }
+        if (a instanceof LinkStore ls) {
+            return findAnyLinkedGoogleToken(ls);
+        }
+        return "";
+    }
+
+    public static String getOrCreateSession(HttpExchange exchange) {
         Map<String, String> cookies = parseCookies(exchange);
         String sid = cookies.get("sid");
         if (sid != null && !sid.isBlank()) {
@@ -637,7 +664,7 @@ public class Main {
         return newSid;
     }
 
-    private static Map<String, String> parseCookies(HttpExchange exchange) {
+    public static Map<String, String> parseCookies(HttpExchange exchange) {
         Map<String, String> map = new HashMap<>();
         String cookieHeader = exchange.getRequestHeaders().getFirst("Cookie");
         if (cookieHeader != null && !cookieHeader.isBlank()) {
@@ -653,7 +680,7 @@ public class Main {
         return map;
     }
 
-    private static void sendMessengerText(HttpClient client, String pageToken, String psid, String text)
+    public static void sendMessengerText(HttpClient client, String pageToken, String psid, String text)
             throws IOException, InterruptedException {
         String safeText = text.length() > 1800 ? text.substring(0, 1799) + "…" : text;
         String payload = "{\"recipient\":{\"id\":\"" + escapeJson(psid) + "\"},"
@@ -670,7 +697,7 @@ public class Main {
         System.out.println("[Messenger " + res.statusCode() + "]: " + res.body());
     }
 
-    private static Map<String, String> loadDotEnv(Path path) {
+    public static Map<String, String> loadDotEnv(Path path) {
         Map<String, String> map = new HashMap<>();
         if (!Files.exists(path)) {
             return map;
@@ -696,7 +723,7 @@ public class Main {
         return map;
     }
 
-    private static String getEnv(Map<String, String> env, String key, String fallback) {
+    public static String getEnv(Map<String, String> env, String key, String fallback) {
         String s = System.getenv(key);
         if (s != null && !s.isBlank()) {
             return s.trim();
@@ -705,7 +732,7 @@ public class Main {
         return (f != null && !f.isBlank()) ? f.trim() : fallback;
     }
 
-    private static String trimTrailingSlash(String url) {
+    public static String trimTrailingSlash(String url) {
         if (url == null) {
             return "";
         }
@@ -715,7 +742,7 @@ public class Main {
         return url;
     }
 
-    private static Map<String, String> parseQuery(String rawQuery) {
+    public static Map<String, String> parseQuery(String rawQuery) {
         Map<String, String> params = new HashMap<>();
         if (rawQuery == null || rawQuery.isBlank()) {
             return params;
@@ -732,17 +759,17 @@ public class Main {
         return params;
     }
 
-    private static String extractSenderId(String json) {
+    public static String extractSenderId(String json) {
         Matcher m = Pattern.compile("\"sender\"\\s*:\\s*\\{\\s*\"id\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
         return m.find() ? m.group(1) : null;
     }
 
-    private static String extractRecipientId(String json) {
+    public static String extractRecipientId(String json) {
         Matcher m = Pattern.compile("\"recipient\"\\s*:\\s*\\{\\s*\"id\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
         return m.find() ? m.group(1) : null;
     }
 
-    private static String extractJsonString(String json, String key) {
+    public static String extractJsonString(String json, String key) {
         if (json == null) {
             return null;
         }
@@ -752,25 +779,25 @@ public class Main {
                 : null;
     }
 
-    private static String escapeJson(String s) {
+    public static String escapeJson(String s) {
         if (s == null) {
             return "";
         }
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
     }
 
-    private static String escapeHtml(String s) {
+    public static String escapeHtml(String s) {
         if (s == null) {
             return "";
         }
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    private static String urlEncode(String s) {
+    public static String urlEncode(String s) {
         return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
-    private static void sendText(HttpExchange ex, int code, String type, String body) throws IOException {
+    public static void sendText(HttpExchange ex, int code, String type, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", type);
         ex.sendResponseHeaders(code, bytes.length);

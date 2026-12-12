@@ -18,7 +18,7 @@ final class DashboardApi {
     private DashboardApi() {}
 
     static void handle(HttpExchange exchange, String key, StudyStore studyStore,
-            LinkStore linkStore, ClassroomService classroomService, HttpClient httpClient, ZoneId zone) {
+                       LinkStore linkStore, ClassroomService classroomService, HttpClient httpClient, ZoneId zone) {
         try {
             String path = exchange.getRequestURI().getPath();
             if ("GET".equals(exchange.getRequestMethod()) && "/api/state".equals(path)) {
@@ -144,15 +144,22 @@ final class DashboardApi {
                 : "Welcome back! Your study data is loaded.";
     }
 
-    private static String chatReply(String message, String key, StudyStore studyStore,
-            LinkStore linkStore, ClassroomService classroomService, HttpClient httpClient, ZoneId zone)
-            throws Exception {
-        String trimmed = message == null ? "" : message.trim();
-        if (trimmed.equals("reminders") || trimmed.equals("reminder") || trimmed.equals("due")) {
+    private static String resolveToken(String key, LinkStore linkStore) {
+        if (linkStore != null && key != null && !key.isBlank()) {
             StudentLink link = linkStore.get(key);
-            String token = (link != null && link.hasGoogle())
-                    ? Main.freshGoogleToken(httpClient, linkStore, link)
-                    : Main.findAnyLinkedGoogleToken(httpClient, linkStore);
+            if (link != null && link.getGoogleAccessToken() != null && !link.getGoogleAccessToken().isBlank()) {
+                return link.getGoogleAccessToken();
+            }
+        }
+        return Main.findAnyLinkedGoogleToken(linkStore);
+    }
+
+    private static String chatReply(String message, String key, StudyStore studyStore,
+                                    LinkStore linkStore, ClassroomService classroomService, HttpClient httpClient, ZoneId zone)
+            throws Exception {
+        String trimmed = message == null ? "" : message.trim().toLowerCase();
+        if (trimmed.equals("reminders") || trimmed.equals("reminder") || trimmed.equals("due")) {
+            String token = resolveToken(key, linkStore);
             return classroomService.getNextDeadlineAfterNewestTurnedIn(token, "");
         }
         if (trimmed.equals("2")) {
@@ -182,11 +189,8 @@ final class DashboardApi {
     }
 
     private static String deadlineText(String key, LinkStore linkStore,
-            ClassroomService classroomService, HttpClient httpClient) throws Exception {
-        StudentLink link = linkStore.get(key);
-        String token = (link != null && link.hasGoogle())
-                ? Main.freshGoogleToken(httpClient, linkStore, link)
-                : Main.findAnyLinkedGoogleToken(httpClient, linkStore);
+                                       ClassroomService classroomService, HttpClient httpClient) throws Exception {
+        String token = resolveToken(key, linkStore);
         return classroomService.getNextDeadlineAfterNewestTurnedIn(token, "");
     }
 
