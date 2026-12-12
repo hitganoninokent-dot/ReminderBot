@@ -1,108 +1,85 @@
 package bot;
 
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.time.format.DateTimeParseException;
 
-/** One student: their account key (Messenger PSID), reminder time and Google Classroom tokens. */
 public class StudentLink {
-    static final String DEFAULT_TIME = "16:45";
-    private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
+    private String psid;
+    private String googleAccessToken;
+    private String reminderTime;
+    private String lastSentDate;
+    private boolean messengerConnected;
 
-    private final String psid;
-    private volatile String reminderTime = DEFAULT_TIME;
-    private volatile String lastSentDate = "";
-    private volatile String googleAccessToken = "";
-    private volatile String googleRefreshToken = "";
-    private volatile long googleTokenExpiry = 0L;
+    public StudentLink() {
+        this.psid = "";
+        this.googleAccessToken = "";
+        this.reminderTime = "16:45";
+        this.lastSentDate = "";
+        this.messengerConnected = false;
+    }
 
     public StudentLink(String psid) {
-        this.psid = psid;
+        this();
+        this.psid = psid == null ? "" : psid.trim();
     }
 
     public String getPsid() {
-        return psid;
+        return psid == null ? "" : psid;
+    }
+
+    public void setPsid(String psid) {
+        this.psid = psid == null ? "" : psid.trim();
+    }
+
+    public String getGoogleAccessToken() {
+        return googleAccessToken == null ? "" : googleAccessToken;
+    }
+
+    public void setGoogleAccessToken(String googleAccessToken) {
+        this.googleAccessToken = googleAccessToken == null ? "" : googleAccessToken.trim();
     }
 
     public String getReminderTime() {
-        return reminderTime;
+        if (reminderTime == null || reminderTime.isBlank()) {
+            return "16:45";
+        }
+        return reminderTime.trim();
     }
 
-    /** Accepts "HH:mm" or "HH:mm:ss"; ignores anything invalid. Returns true if it was saved. */
-    boolean setReminderTime(String value) {
-        if (value == null) return false;
+    public void setReminderTime(String reminderTime) {
+        if (reminderTime == null || reminderTime.isBlank()) {
+            this.reminderTime = "16:45";
+            return;
+        }
         try {
-            this.reminderTime = LocalTime.parse(value.trim()).format(HM);
-            return true;
-        } catch (Exception e) {
-            return false;
+            LocalTime parsed = LocalTime.parse(reminderTime.trim());
+            this.reminderTime = String.format("%02d:%02d", parsed.getHour(), parsed.getMinute());
+        } catch (DateTimeParseException ignored) {
+            this.reminderTime = "16:45";
         }
     }
 
     public LocalTime parsedReminderTime() {
         try {
-            return LocalTime.parse(reminderTime);
-        } catch (Exception e) {
-            return LocalTime.parse(DEFAULT_TIME);
+            return LocalTime.parse(getReminderTime());
+        } catch (DateTimeParseException ignored) {
+            return LocalTime.of(16, 45);
         }
     }
 
     public String getLastSentDate() {
-        return lastSentDate;
+        return lastSentDate == null ? "" : lastSentDate;
     }
 
-    void setLastSentDate(String date) {
-        this.lastSentDate = (date == null) ? "" : date;
+    public void setLastSentDate(String lastSentDate) {
+        this.lastSentDate = lastSentDate == null ? "" : lastSentDate.trim();
     }
 
-    public String getGoogleAccessToken() {
-        return googleAccessToken;
+    public boolean isMessengerConnected() {
+        return messengerConnected || (psid != null && !psid.isBlank() && !psid.startsWith("student_") && !psid.startsWith("fb_"));
     }
 
-    public String getGoogleRefreshToken() {
-        return googleRefreshToken;
-    }
-
-    public long getGoogleTokenExpiry() {
-        return googleTokenExpiry;
-    }
-
-    public boolean hasGoogle() {
-        return !googleAccessToken.isBlank() || !googleRefreshToken.isBlank();
-    }
-
-    /** A null/blank refresh token keeps the one we already have (Google only sends it on first consent). */
-    void setGoogleTokens(String access, String refresh, long expiryEpochSeconds) {
-        this.googleAccessToken = (access == null) ? "" : access;
-        if (refresh != null && !refresh.isBlank()) {
-            this.googleRefreshToken = refresh;
-        }
-        this.googleTokenExpiry = expiryEpochSeconds;
-    }
-
-    // ---------- Saving / loading ----------
-
-    Map<String, Object> toMap() {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("psid", psid);
-        m.put("reminderTime", reminderTime);
-        m.put("lastSentDate", lastSentDate);
-        m.put("googleAccessToken", googleAccessToken);
-        m.put("googleRefreshToken", googleRefreshToken);
-        m.put("googleTokenExpiry", googleTokenExpiry);
-        return m;
-    }
-
-    static StudentLink fromMap(Map<String, Object> m) {
-        String psid = Json.str(m, "psid");
-        if (psid == null || psid.isBlank()) return null;
-        StudentLink link = new StudentLink(psid);
-        link.setReminderTime(Json.str(m, "reminderTime"));
-        link.setLastSentDate(Json.str(m, "lastSentDate"));
-        String access = Json.str(m, "googleAccessToken");
-        String refresh = Json.str(m, "googleRefreshToken");
-        link.setGoogleTokens(access, refresh, Json.num(m, "googleTokenExpiry", 0L));
-        return link;
+    public void setMessengerConnected(boolean messengerConnected) {
+        this.messengerConnected = messengerConnected;
     }
 }

@@ -4,92 +4,146 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** Keeps every student's settings in memory and saves them to a JSON file after each change. */
 public class LinkStore {
-    private final Path file;
+    private final Path filePath;
     private final Map<String, StudentLink> links = new ConcurrentHashMap<>();
 
-    public LinkStore(Path file) {
-        this.file = file;
+    public LinkStore(Path filePath) {
+        this.filePath = filePath;
         load();
     }
 
-    public List<StudentLink> allLinks() {
+    public synchronized StudentLink get(String key) {
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        return links.get(key.trim());
+    }
+
+    public synchronized StudentLink getOrCreate(String key) {
+        String cleanKey = (key == null || key.isBlank()) ? "default_student" : key.trim();
+        StudentLink link = links.computeIfAbsent(cleanKey, k -> {
+            StudentLink created = new StudentLink(k);
+            if (!k.startsWith("student_") && !k.startsWith("fb_")) {
+                created.setMessengerConnected(true);
+            }
+            return created;
+        });
+        if (link.getPsid().isBlank()) {
+            link.setPsid(cleanKey);
+        }
+        persist();
+        return link;
+    }
+
+    public synchronized void markMessengerConnected(String key, String realPsid) {
+        String cleanKey = (key == null || key.isBlank()) ? "default_student" : key.trim();
+        StudentLink link = getOrCreate(cleanKey);
+        link.setMessengerConnected(true);
+        if (realPsid != null && !realPsid.isBlank()) {
+            link.setPsid(realPsid.trim());
+        }
+        persist();
+    }
+
+    public synchronized void saveToken(String key, String accessToken) {
+        StudentLink link = getOrCreate(key);
+        link.setGoogleAccessToken(accessToken);
+        persist();
+    }
+
+    public synchronized void saveReminderTime(String key, String reminderTime) {
+        StudentLink link = getOrCreate(key);
+        link.setReminderTime(reminderTime);
+        persist();
+    }
+
+    public synchronized void markSentToday(String key, String todayStr) {
+        StudentLink link = getOrCreate(key);
+        link.setLastSentDate(todayStr);
+        persist();
+    }
+
+    public synchronized List<StudentLink> allLinks() {
         return new ArrayList<>(links.values());
     }
 
-    /** Returns the student for this key, or null if none (or key is null/blank). */
-    public StudentLink get(String key) {
-        if (key == null || key.isBlank()) return null;
-        return links.get(key);
-    }
-
-    public StudentLink getOrCreate(String key) {
-        StudentLink existing = links.get(key);
-        if (existing != null) return existing;
-        StudentLink created = links.computeIfAbsent(key, StudentLink::new);
-        save();
-        return created;
-    }
-
-    public void saveReminderTime(String key, String time) {
-        StudentLink link = getOrCreate(key);
-        if (link.setReminderTime(time)) {
-            save();
-        }
-    }
-
-    public void saveGoogleTokens(String key, String access, String refresh, long expiryEpochSeconds) {
-        getOrCreate(key).setGoogleTokens(access, refresh, expiryEpochSeconds);
-        save();
-    }
-
-    public void markSentToday(String key, String date) {
-        StudentLink link = get(key);
-        if (link != null) {
-            link.setLastSentDate(date);
-            save();
-        }
-    }
-
-    // ---------- File handling ----------
-
     private void load() {
-        if (!Files.exists(file)) return;
+        if (filePath == null || !Files.exists(filePath)) {
+            return;
+        }
         try {
-            String text = Files.readString(file, StandardCharsets.UTF_8);
-            Map<String, Object> root = Json.parseObject(text);
-            for (Object o : Json.asList(root.get("students"))) {
-                StudentLink link = StudentLink.fromMap(Json.asObject(o));
-                if (link != null) links.put(link.getPsid(), link);
+            String json = Files.readString(filePath, StandardCharsets.UTF_8).trim();
+            if (json.isEmpty() || !json.startsWith("[")) {
+                return;
             }
-            System.out.println("[LinkStore] Loaded " + links.size() + " student(s) from " + file);
-        } catch (IOException | RuntimeException e) {
-            System.err.println("[LinkStore] Could not read " + file + ": " + e.getMessage());
+            Pattern objPattern = Pattern.compile("\\{[^{}]*\\}");
+            Matcher m = objPattern.matcher(json);
+            while (m.find()) {
+                String obj = m.group();
+                String psid = extractField(obj, "psid");
+                if (psid == null || psid.isBlank()) {
+                    continue;
+                }
+                StudentLink item = new StudentLink(psid);
+                item.setGoogleAccessToken(extractField(obj, "googleAccessToken"));
+                item.setReminderTime(extractField(obj, "reminderTime"));
+                item.setLastSentDate(extractField(obj, "lastSentDate"));
+                String connected = extractField(obj, "messengerConnected");
+                item.setMessengerConnected("true".equalsIgnoreCase(connected));
+                links.put(psid, item);
+            }
+        } catch (IOException ignored) {
         }
     }
 
-    private synchronized void save() {
-        try {
-            List<Object> students = new ArrayList<>();
-            for (StudentLink l : links.values()) students.add(l.toMap());
-            Map<String, Object> root = new LinkedHashMap<>();
-            root.put("students", students);
-
-            Path parent = file.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, Json.stringify(root), StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
-            System.err.println("[LinkStore] Could not save " + file + ": " + e.getMessage());
+    private void persist() {
+        if (filePath == null) {
+            return;
         }
+        try {
+            if (filePath.getParent() != null) {
+                Files.createDirectories(filePath.getParent());
+            }
+            StringBuilder sb = new StringBuilder("[\n");
+            List<StudentLink> snapshot = new ArrayList<>(links.values());
+            for (int i = 0; i < snapshot.size(); i++) {
+                StudentLink s = snapshot.get(i);
+                sb.append("  {\n")
+                        .append("    \"psid\": \"").append(escape(s.getPsid())).append("\",\n")
+                        .append("    \"googleAccessToken\": \"").append(escape(s.getGoogleAccessToken())).append("\",\n")
+                        .append("    \"reminderTime\": \"").append(escape(s.getReminderTime())).append("\",\n")
+                        .append("    \"lastSentDate\": \"").append(escape(s.getLastSentDate())).append("\",\n")
+                        .append("    \"messengerConnected\": ").append(s.isMessengerConnected()).append("\n")
+                        .append("  }").append(i < snapshot.size() - 1 ? "," : "").append("\n");
+            }
+            sb.append("]\n");
+            Files.writeString(filePath, sb.toString(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            System.err.println("[LinkStore] Failed to save student_links.json: " + e.getMessage());
+        }
+    }
+
+    private static String extractField(String jsonObj, String field) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(jsonObj);
+        if (m.find()) {
+            return m.group(1).replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n");
+        }
+        Matcher b = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*(true|false)").matcher(jsonObj);
+        return b.find() ? b.group(1) : null;
+    }
+
+    private static String escape(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
     }
 }
