@@ -56,6 +56,8 @@
         // One-time code sent in Messenger -> PSID (so the website knows which student is logging in)
         private static final Map<String, String> psidByLinkCode = new ConcurrentHashMap<>();
         private static volatile String latestMessengerPsid = "";
+        // Sessions that already got the automatic first Messenger message
+        private static final Set<String> messengerAnnouncedSessions = ConcurrentHashMap.newKeySet();
         // OAuth codes already handled (Facebook/Google accept each code only once) -> time first seen
         private static final Map<String, Long> usedOauthCodes = new ConcurrentHashMap<>();
     
@@ -149,9 +151,9 @@
                         return;
                     }
                     String sessionId = getOrCreateSession(exchange);
-                    accountKeyBySession.put(sessionId, psid);
+                    resolveAccountKey(sessionId, psid, linkStore);
                     facebookDoneSessions.add(sessionId);
-                    linkStore.getOrCreate(psid);
+                    maybeSendFirstMessageOnFullConnect(sessionId, linkStore, httpClient, classroomService, messengerPageToken);
                     redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
                 });
     
@@ -446,6 +448,7 @@
                         linkStore.saveGoogleTokens(key, accessToken, refreshToken, expiry);
                         System.out.println("[Google Login] Bound Classroom token to " + key
                                 + (refreshToken == null ? " (no refresh token)" : " (with refresh token)"));
+                        maybeSendFirstMessageOnFullConnect(sessionId, linkStore, httpClient, classroomService, messengerPageToken);
                         redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
@@ -568,6 +571,24 @@
             return isFullyConnected(sessionId, store) ? "/landing" : "/";
         }
     
+        /** If this session just became fully connected, send its first message to the student's Messenger account. */
+        private static void maybeSendFirstMessageOnFullConnect(String sessionId, LinkStore store,
+                HttpClient httpClient, ClassroomService classroomService, String messengerPageToken) {
+            if (!isFullyConnected(sessionId, store)) return;
+            String psid = accountKeyBySession.get(sessionId);
+            if (psid == null || psid.isBlank()) return;
+            if (!messengerAnnouncedSessions.add(sessionId)) return;
+            try {
+                StudentLink link = store.get(psid);
+                if (link == null || !link.hasGoogle()) return;
+                String token = freshGoogleToken(httpClient, store, link);
+                String msg = classroomService.getNextDeadlineAfterNewestTurnedIn(token, "✅ Connected! ");
+                sendMessengerText(httpClient, messengerPageToken, psid, msg);
+            } catch (Exception e) {
+                System.err.println("[Connect] Failed to send first message: " + e.getMessage());
+            }
+        }
+
         /** Reads landing.html from the jar/classpath (src/main/resources), or from the working folder. */
         /** Returns the built-in landing page. */
         private static String loadLandingHtml() {
