@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Your dashboard – ReminderBot</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+    <header class="top">
+        <div class="brand">Reminder<span>Bot</span></div>
+        <button class="btn small" id="logout" type="button">Sign out</button>
+    </header>
+
+    <main class="dash">
+        <div id="err" class="err" hidden></div>
+        <h1 id="hello">Hi!</h1>
+        <p class="sub" id="sub">Finish the steps below so Remi can start reminding you.</p>
+
+        <div class="cols">
+            <section class="panel">
+                <h2>Connect Remi</h2>
+                <ul class="checklist">
+                    <li>
+                        <span class="tick done">✓</span>
+                        <div><b>Signed in with Google</b><small id="gmail"></small></div>
+                    </li>
+                    <li>
+                        <span class="tick" id="t2">2</span>
+                        <div>
+                            <b>Connect Facebook</b>
+                            <small id="fbtext">Confirms your Facebook account for Messenger.</small>
+                            <a class="btn small" id="fbbtn" href="/auth/facebook">Connect Facebook</a>
+                        </div>
+                    </li>
+                    <li>
+                        <span class="tick" id="t3">3</span>
+                        <div>
+                            <b>Open Messenger and tap Get Started</b>
+                            <small id="mtext">Available after Facebook is connected.</small>
+                            <a class="btn small primary" id="mbtn" href="/go/messenger" aria-disabled="true">Open Messenger</a>
+                        </div>
+                    </li>
+                </ul>
+            </section>
+
+            <section class="panel">
+                <h2>Still to turn in</h2>
+                <div id="tasks"><p class="empty">Checking Google Classroom…</p></div>
+            </section>
+        </div>
+    </main>
+</div>
+
+<script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    async function load() {
+        const r = await fetch('/api/me');
+        if (r.status === 401) return (location.href = '/');
+        const me = await r.json();
+
+        $('hello').textContent = 'Hi, ' + (me.name || '').split(' ')[0] + '!';
+        $('gmail').textContent = me.email;
+
+        if (me.needsRelogin) {
+            $('err').textContent = 'Remi lost access to Google Classroom. Please sign in with Google again.';
+            $('err').hidden = false;
+        }
+
+        if (me.facebookConnected) {
+            $('t2').textContent = '✓'; $('t2').classList.add('done');
+            $('fbtext').textContent = 'Connected as ' + me.facebookName + '.';
+            $('fbbtn').hidden = true;
+            $('mbtn').removeAttribute('aria-disabled');
+            $('mtext').textContent = me.messengerLinked
+                ? 'Linked! Remi is chatting with you in Messenger.'
+                : 'Opens Messenger. Tap Get Started and Remi will say hi.';
+            if (me.messengerLinked) {
+                $('t3').textContent = '✓'; $('t3').classList.add('done');
+                $('mbtn').textContent = 'Open chat';
+                $('sub').textContent = 'All set. Remi will remind you before your deadlines.';
+            }
+        }
+
+        const params = new URLSearchParams(location.search).get('error');
+        if (params === 'facebook' || params === 'need_facebook') {
+            $('err').textContent = params === 'facebook'
+                ? 'Facebook sign-in did not finish. Please try again.'
+                : 'Connect Facebook first, then open Messenger.';
+            $('err').hidden = false;
+        }
+
+        loadTasks();
+    }
+
+    async function loadTasks() {
+        const box = $('tasks');
+        try {
+            const r = await fetch('/api/tasks');
+            if (!r.ok) throw new Error();
+            const tasks = await r.json();
+            if (!tasks.length) { box.innerHTML = '<p class="empty">You\'re all caught up. Nothing left to turn in. 🎉</p>'; return; }
+            box.innerHTML = tasks.map((t) => {
+                const late = t.due && new Date(t.due) < new Date();
+                return `<div class="task">
+        <a href="${esc(t.link || '#')}" target="_blank" rel="noopener">${esc(t.title)}</a>
+        <div class="meta ${late ? 'late' : ''}">${esc(t.course)} · ${t.dueText ? (late ? 'Overdue, was ' : 'Due ') + esc(t.dueText) : 'No due date'}</div>
+      </div>`;
+            }).join('');
+        } catch {
+            box.innerHTML = '<p class="empty">Couldn\'t load your tasks. Sign out and sign in with Google again.</p>';
+        }
+    }
+
+    $('logout').addEventListener('click', async () => {
+        await fetch('/api/logout', { method: 'POST' });
+        location.href = '/';
+    });
+    load();
+</script>
+</body>
+</html>
