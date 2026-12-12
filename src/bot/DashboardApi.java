@@ -21,94 +21,94 @@ final class DashboardApi {
                        LinkStore linkStore, ClassroomService classroomService, HttpClient httpClient, ZoneId zone) {
         try {
             String path = exchange.getRequestURI().getPath();
-            if ("GET".equals(exchange.getRequestMethod()) && "/api/state".equals(path)) {
+            if ("GET".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/state".equals(path)) {
                 Map<String, Object> state = stateMap(key, studyStore, zone);
-                sendText(exchange, 200, "application/json", Json.stringify(state));
-            } else if ("POST".equals(exchange.getRequestMethod()) && "/api/task".equals(path)) {
+                sendText(exchange, 200, "application/json; charset=UTF-8", Json.stringify(state));
+            } else if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/task".equals(path)) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, String> q = Main.parseQuery(body);
                 String text = q.get("text");
                 if (text == null || text.isBlank()) {
-                    sendText(exchange, 400, "text/plain", "missing text");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "missing text");
                     return;
                 }
                 studyStore.addTask(key, text);
-                sendText(exchange, 200, "text/plain", "ok");
-            } else if ("POST".equals(exchange.getRequestMethod()) && "/api/task/toggle".equals(path)) {
+                sendText(exchange, 200, "text/plain; charset=UTF-8", "ok");
+            } else if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/task/toggle".equals(path)) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, String> q = Main.parseQuery(body);
                 String id = q.get("id");
                 if (id == null || id.isBlank()) {
-                    sendText(exchange, 400, "text/plain", "missing id");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "missing id");
                     return;
                 }
                 studyStore.toggleTask(key, id);
-                sendText(exchange, 200, "text/plain", "ok");
-            } else if ("POST".equals(exchange.getRequestMethod()) && "/api/task/delete".equals(path)) {
+                sendText(exchange, 200, "text/plain; charset=UTF-8", "ok");
+            } else if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/task/delete".equals(path)) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, String> q = Main.parseQuery(body);
                 String id = q.get("id");
                 if (id == null || id.isBlank()) {
-                    sendText(exchange, 400, "text/plain", "missing id");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "missing id");
                     return;
                 }
                 studyStore.deleteTask(key, id);
-                sendText(exchange, 200, "text/plain", "ok");
-            } else if ("POST".equals(exchange.getRequestMethod()) && "/api/note".equals(path)) {
+                sendText(exchange, 200, "text/plain; charset=UTF-8", "ok");
+            } else if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/note".equals(path)) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, String> q = Main.parseQuery(body);
                 String text = q.get("text");
                 if (text == null || text.isBlank()) {
-                    sendText(exchange, 400, "text/plain", "missing text");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "missing text");
                     return;
                 }
                 studyStore.addNote(key, text);
-                sendText(exchange, 200, "text/plain", "ok");
-            } else if ("POST".equals(exchange.getRequestMethod()) && "/api/note/delete".equals(path)) {
+                sendText(exchange, 200, "text/plain; charset=UTF-8", "ok");
+            } else if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/note/delete".equals(path)) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, String> q = Main.parseQuery(body);
                 String id = q.get("id");
                 if (id == null || id.isBlank()) {
-                    sendText(exchange, 400, "text/plain", "missing id");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "missing id");
                     return;
                 }
                 studyStore.deleteNote(key, id);
-                sendText(exchange, 200, "text/plain", "ok");
-            } else if ("GET".equals(exchange.getRequestMethod()) && "/api/welcome".equals(path)) {
-                sendText(exchange, 200, "text/plain", welcomeText(key, studyStore));
-            } else if ("POST".equals(exchange.getRequestMethod()) && "/api/chat".equals(path)) {
+                sendText(exchange, 200, "text/plain; charset=UTF-8", "ok");
+            } else if ("GET".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/welcome".equals(path)) {
+                sendText(exchange, 200, "text/plain; charset=UTF-8", welcomeText(key, studyStore));
+            } else if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/chat".equals(path)) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, String> q = Main.parseQuery(body);
                 String message = q.get("message");
                 if (message == null) {
-                    sendText(exchange, 400, "text/plain", "missing message");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "missing message");
                     return;
                 }
-                sendText(exchange, 200, "text/plain", chatReply(message, key, studyStore, linkStore,
+                sendText(exchange, 200, "text/plain; charset=UTF-8", chatReply(message, key, studyStore, linkStore,
                         classroomService, httpClient, zone));
-            } else if ("GET".equals(exchange.getRequestMethod()) && "/api/deadline".equals(path)) {
-                sendText(exchange, 200, "text/plain", deadlineText(key, linkStore, classroomService, httpClient));
-            } else if ("POST".equals(exchange.getRequestMethod()) && "/api/focus".equals(path)) {
+            } else if ("GET".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/deadline".equals(path)) {
+                sendText(exchange, 200, "text/plain; charset=UTF-8", deadlineText(key, linkStore, classroomService, httpClient));
+            } else if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && "/api/focus".equals(path)) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 Map<String, String> q = Main.parseQuery(body);
                 String minutes = q.get("minutes");
                 if (minutes == null) {
-                    sendText(exchange, 400, "text/plain", "missing minutes");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "missing minutes");
                     return;
                 }
                 try {
                     int m = Integer.parseInt(minutes.trim());
                     studyStore.addFocus(key, m, LocalDate.now(zone));
-                    sendText(exchange, 200, "text/plain", "ok");
+                    sendText(exchange, 200, "text/plain; charset=UTF-8", "ok");
                 } catch (NumberFormatException e) {
-                    sendText(exchange, 400, "text/plain", "bad minutes");
+                    sendText(exchange, 400, "text/plain; charset=UTF-8", "bad minutes");
                 }
             } else {
-                sendText(exchange, 404, "text/plain", "not found");
+                sendText(exchange, 404, "text/plain; charset=UTF-8", "not found");
             }
         } catch (Exception e) {
             try {
-                sendText(exchange, 500, "text/plain", "Error: " + e.getMessage());
+                sendText(exchange, 500, "text/plain; charset=UTF-8", "Error: " + e.getMessage());
             } catch (IOException ignored) {}
         }
     }
@@ -197,6 +197,11 @@ final class DashboardApi {
     private static void sendText(HttpExchange ex, int code, String type, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", type);
+        if ("HEAD".equalsIgnoreCase(ex.getRequestMethod())) {
+            ex.sendResponseHeaders(code, -1);
+            ex.close();
+            return;
+        }
         ex.sendResponseHeaders(code, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);

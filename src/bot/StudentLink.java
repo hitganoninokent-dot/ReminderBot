@@ -76,7 +76,8 @@ public class StudentLink {
     }
 
     public boolean isMessengerConnected() {
-        return messengerConnected || (psid != null && !psid.isBlank() && !psid.startsWith("student_") && !psid.startsWith("fb_"));
+        return messengerConnected || (psid != null && !psid.isBlank()
+                && !psid.startsWith("student_") && !psid.startsWith("fb_"));
     }
 
     public void setMessengerConnected(boolean messengerConnected) {
