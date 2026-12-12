@@ -60,6 +60,10 @@ public class Main {
     private static final Map<String, Long> lastReminderAttempt = new ConcurrentHashMap<>();
     // Set VERIFY_WEBHOOK_SIGNATURE=true to reject webhook calls that did not come from Facebook
     private static boolean verifySignature = false;
+    // Facebook user id (fb_123) of a browser session, and the Messenger user that Facebook account belongs to
+    private static final Map<String, String> fbIdBySession = new ConcurrentHashMap<>();
+    private static final Map<String, String> fbToPsid = new ConcurrentHashMap<>();
+    private static Path stateFile;
 
     // sessionId -> student's account key (real Messenger PSID, or fb_/student_ temporary key)
     private static final Map<String, String> accountKeyBySession = new ConcurrentHashMap<>();
@@ -84,6 +88,19 @@ public class Main {
         graphVersion = getEnv(env, "GRAPH_API_VERSION", "v23.0");
         ZoneId zone = ZoneId.of(getEnv(env, "TIMEZONE", "Asia/Manila"));
         Path dataDir = Path.of(getEnv(env, "DATA_DIR", "."));
+        Files.createDirectories(dataDir);
+
+        // Optional free cloud copy of the data files (for hosts that wipe their disk on restart)
+        CloudBackup cloud = new CloudBackup(getEnv(env, "UPSTASH_REDIS_REST_URL", ""),
+                getEnv(env, "UPSTASH_REDIS_REST_TOKEN", ""));
+        Path linksFile = dataDir.resolve("student_links.json");
+        Path studyFile = dataDir.resolve("study_store.txt");
+        stateFile = dataDir.resolve("state.tsv");
+        System.out.println("[Config] Cloud backup enabled: " + cloud.enabled() + ", data dir: " + dataDir.toAbsolutePath());
+        cloud.restoreIfMissing(linksFile);
+        cloud.restoreIfMissing(studyFile);
+        cloud.restoreIfMissing(stateFile);
+        loadState();
 
         googleClientId = getEnv(env, "GOOGLE_CLIENT_ID", "");
         googleClientSecret = getEnv(env, "GOOGLE_CLIENT_SECRET", "");
@@ -102,8 +119,7 @@ public class Main {
         String messengerVerifyToken = getEnv(env, "MESSENGER_VERIFY_TOKEN", "");
         // Best: MESSENGER_PAGE_URL=https://m.me/<your page username or id>  (needed for the one-tap link)
         String pageIdForLink = getEnv(env, "MESSENGER_PAGE_ID", "");
-        String messengerUrl = getEnv(env, "MESSENGER_PAGE_URL",
-                pageIdForLink.isBlank() ? "https://www.messenger.com" : "https://m.me/" + pageIdForLink);
+        String messengerUrl = resolveMessengerUrl(getEnv(env, "MESSENGER_PAGE_URL", ""), pageIdForLink, messengerPageToken);
         stateKey = getEnv(env, "STATE_SECRET",
                 facebookAppSecret + "|" + googleClientSecret + "|remindbot").getBytes(StandardCharsets.UTF_8);
 
@@ -111,12 +127,23 @@ public class Main {
                 + ", verify token set: " + !messengerVerifyToken.isBlank()
                 + ", messenger url: " + messengerUrl);
 
-        LinkStore linkStore = new LinkStore(dataDir.resolve("student_links.json"));
-        StudyStore studyStore = new StudyStore(dataDir.resolve("study_store.txt"));
+        LinkStore linkStore = new LinkStore(linksFile);
+        StudyStore studyStore = new StudyStore(studyFile);
 
         try (HttpClient httpClient = HttpClient.newHttpClient()) {
             ClassroomService classroomService = new ClassroomService(httpClient, zone);
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+
+            // Saves the data files to the cloud copy every 30 seconds (only when something changed)
+            scheduler.scheduleWithFixedDelay(() -> {
+                try {
+                    cloud.backupIfChanged(linksFile);
+                    cloud.backupIfChanged(studyFile);
+                    cloud.backupIfChanged(stateFile);
+                } catch (Throwable t) {
+                    System.err.println("[Backup] Unexpected error: " + t);
+                }
+            }, 20, 30, TimeUnit.SECONDS);
 
             // Adds the "Get Started" button to the Page chat so one tap links the student
             if (!messengerPageToken.isBlank()) {
@@ -183,28 +210,13 @@ public class Main {
                 }
                 String sessionId = getOrCreateSession(exchange);
                 bindSessionToPsid(sessionId, psid, linkStore);
-                facebookDoneSessions.add(sessionId);
                 System.out.println("[Link] Session bound to real PSID " + psid);
                 maybeSendFirstMessageOnFullConnect(sessionId, linkStore, httpClient, messengerPageToken);
                 redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
             });
 
-            // One-tap Messenger page (m.me link with ?ref=CODE, plus a typed-code fallback)
-            server.createContext("/messenger-link", exchange -> {
-                String sessionId = getOrCreateSession(exchange);
-                if (isRealPsid(accountKeyBySession.get(sessionId))) {
-                    redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
-                    return;
-                }
-                String code = messengerCodeFor(sessionId);
-                String openUrl = messengerUrl.contains("m.me/")
-                        ? messengerUrl + (messengerUrl.contains("?") ? "&" : "?") + "ref=" + urlEncode(code)
-                        : messengerUrl;
-                String html = LoginPage.LINK
-                        .replace("{{CODE}}", escapeHtml(code))
-                        .replace("{{OPEN_URL}}", escapeHtml(openUrl));
-                sendText(exchange, 200, "text/html; charset=UTF-8", html);
-            });
+            // Old link: the Messenger step now lives on the home page
+            server.createContext("/messenger-link", exchange -> redirect(exchange, "/"));
 
             // Polled by the /messenger-link page
             server.createContext("/messenger-status", exchange -> {
@@ -240,39 +252,71 @@ public class Main {
                 }
             });
 
-            // Student login page
+            // Student start page: Messenger "Get Started" first, then Facebook and Google
             server.createContext("/", exchange -> {
                 String sessionId = getOrCreateSession(exchange);
 
                 if (isFullyConnected(sessionId, linkStore)) {
-                    redirect(exchange, nextPageAfterLogin(sessionId, linkStore));
+                    redirect(exchange, "/landing");
                     return;
                 }
 
                 String accountKey = accountKeyBySession.get(sessionId);
                 StudentLink link = (accountKey != null) ? linkStore.get(accountKey) : null;
 
+                boolean messengerLinked = isRealPsid(accountKey);
                 boolean fbConnected = facebookDoneSessions.contains(sessionId);
                 boolean googleConnected = link != null && link.hasGoogle();
-                boolean messengerLinked = isRealPsid(accountKey);
                 String currentTime = (link != null) ? link.getReminderTime() : "16:45";
-                int count = (fbConnected ? 1 : 0) + (googleConnected ? 1 : 0) + (messengerLinked ? 1 : 0);
+                int count = (messengerLinked ? 1 : 0) + (fbConnected ? 1 : 0) + (googleConnected ? 1 : 0);
 
                 String savedFlag = parseQuery(exchange.getRequestURI().getRawQuery()).get("saved");
                 String notice = "1".equals(savedFlag)
                         ? "<div class='notice'>Reminder time saved: <b>" + escapeHtml(currentTime) + "</b></div>"
                         : "";
 
+                String msCls, fbCls, ggCls, msAction, fbAction, ggAction, returning, script;
+                if (messengerLinked) {
+                    msCls = "done";
+                    msAction = "<span class='stamp'>DONE</span>";
+                    fbCls = fbConnected ? "done" : "current";
+                    ggCls = googleConnected ? "done" : (fbConnected ? "current" : "");
+                    fbAction = stepAction(fbConnected, "/auth/facebook", "Log in", "Redo");
+                    ggAction = stepAction(googleConnected, "/auth/google", "Log in", "Redo");
+                    returning = "";
+                    script = "";
+                } else {
+                    String code = messengerCodeFor(sessionId);
+                    String openUrl = messengerUrl.contains("m.me/")
+                            ? messengerUrl + (messengerUrl.contains("?") ? "&" : "?") + "ref=" + urlEncode(code)
+                            : messengerUrl;
+                    msCls = "current";
+                    // Same-tab link so a phone hands it straight to the Messenger app
+                    msAction = "<div class='act'><a class='btn big' href='" + escapeHtml(openUrl) + "'>Open Messenger</a>"
+                            + "<details><summary>Messenger did not open? Use a code</summary>"
+                            + "<p>Open the RemindBot chat and send this code as a message:</p>"
+                            + "<div class='code'>" + escapeHtml(code) + "</div></details></div>";
+                    fbCls = "locked";
+                    ggCls = "locked";
+                    fbAction = "<span class='lock'>Unlocks after step 1</span>";
+                    ggAction = "<span class='lock'>Unlocks after step 1</span>";
+                    returning = "<p class='note'>Connected before? <a href='/auth/facebook'>Continue with Facebook</a></p>";
+                    script = "<script>setInterval(function(){fetch('/messenger-status').then(function(r){return r.text()})"
+                            + ".then(function(t){if(t.trim()==='linked'){location.reload()}}).catch(function(){})},2500)</script>";
+                }
+
                 String html = LoginPage.LOGIN
                         .replace("{{NOTICE}}", notice)
                         .replace("{{PROGRESS}}", String.valueOf(count * 100 / 3))
                         .replace("{{COUNT}}", String.valueOf(count))
-                        .replace("{{FB_CLS}}", fbConnected ? "done" : "")
-                        .replace("{{FB_ACTION}}", stepAction(fbConnected, "/auth/facebook", "Log in", "Redo"))
-                        .replace("{{GG_CLS}}", googleConnected ? "done" : "")
-                        .replace("{{GG_ACTION}}", stepAction(googleConnected, "/auth/google", "Log in", "Redo"))
-                        .replace("{{MS_CLS}}", messengerLinked ? "done" : "")
-                        .replace("{{MS_ACTION}}", stepAction(messengerLinked, "/messenger-link", "Open", "Done"))
+                        .replace("{{MS_CLS}}", msCls)
+                        .replace("{{MS_ACTION}}", msAction)
+                        .replace("{{FB_CLS}}", fbCls)
+                        .replace("{{FB_ACTION}}", fbAction)
+                        .replace("{{GG_CLS}}", ggCls)
+                        .replace("{{GG_ACTION}}", ggAction)
+                        .replace("{{RETURNING}}", returning)
+                        .replace("{{SCRIPT}}", script)
                         .replace("{{TIME}}", escapeHtml(currentTime));
                 sendText(exchange, 200, "text/html; charset=UTF-8", html);
             });
@@ -340,6 +384,7 @@ public class Main {
                     }
 
                     String fbId = "fb_user";
+                    boolean fbIdKnown = false;
                     HttpResponse<String> meRes = httpClient.send(
                             HttpRequest.newBuilder()
                                     .uri(URI.create("https://graph.facebook.com/" + graphVersion
@@ -349,10 +394,22 @@ public class Main {
                     String parsedId = extractJsonString(meRes.body(), "id");
                     if (parsedId != null && !parsedId.isBlank()) {
                         fbId = "fb_" + parsedId;
+                        fbIdKnown = true;
                     }
 
-                    String key = resolveAccountKey(sessionId, fbId, linkStore);
+                    // Returning student: this Facebook account was linked to a Messenger user before
+                    String knownPsid = fbIdKnown ? fbToPsid.get(fbId) : null;
+                    String key;
+                    if (knownPsid != null && !isRealPsid(accountKeyBySession.get(sessionId))) {
+                        bindSessionToPsid(sessionId, knownPsid, linkStore);
+                        key = knownPsid;
+                    } else {
+                        key = resolveAccountKey(sessionId, fbId, linkStore);
+                    }
+                    if (fbIdKnown) fbIdBySession.put(sessionId, fbId);
                     facebookDoneSessions.add(sessionId);
+                    rememberFbMapping(sessionId);
+                    saveState();
                     System.out.println("[Facebook Login] Session bound to " + key);
 
                     maybeSendFirstMessageOnFullConnect(sessionId, linkStore, httpClient, messengerPageToken);
@@ -597,13 +654,13 @@ public class Main {
         lastReminderAttempt.remove(senderId);
 
         // 1) One-tap link: m.me/<page>?ref=CODE arrives as ref (Get Started or referral event)
-        if (ref != null && tryLinkWithCode(httpClient, linkStore, pageToken, senderId, ref)) return;
+        if (ref != null && tryLinkWithCode(httpClient, linkStore, pageToken, publicBaseUrl, senderId, ref)) return;
 
         // 2) Typed code fallback
         if (text != null) {
             String upper = text.trim().toUpperCase(Locale.ROOT);
             String candidate = upper.startsWith("CODE ") ? upper.substring(5).trim() : upper;
-            if (tryLinkWithCode(httpClient, linkStore, pageToken, senderId, candidate)) return;
+            if (tryLinkWithCode(httpClient, linkStore, pageToken, publicBaseUrl, senderId, candidate)) return;
         }
 
         StudentLink link = linkStore.get(senderId);
@@ -640,13 +697,26 @@ public class Main {
 
     /** First message for a student who has not connected yet: one link, no commands to learn. */
     private static String connectMessage(String publicBaseUrl, String senderId) {
+        return "Hi! 👋 I'm RemindBot. I send your Google Classroom deadlines right here in Messenger.\n\n"
+                + "To start, tap this link and log in once with Facebook and your school Google account:\n"
+                + newLinkUrl(publicBaseUrl, senderId)
+                + "\n\nAfter that I'll message you automatically. No need to type anything.";
+    }
+
+    /** Sent right after "Get Started" when the website login is not finished yet. */
+    private static String continueMessage(String publicBaseUrl, String senderId) {
+        return "✅ Messenger is ready, thanks for tapping Get Started!\n\n"
+                + "Last step: log in with Facebook and your school Google account on the website. "
+                + "If it's still open, just go back to it. Otherwise tap here:\n"
+                + newLinkUrl(publicBaseUrl, senderId);
+    }
+
+    /** One-time link that connects whichever browser opens it to this Messenger user. */
+    private static String newLinkUrl(String publicBaseUrl, String senderId) {
         if (psidByLinkCode.size() > 5000) psidByLinkCode.clear();
         String linkCode = randomId("lc");
         psidByLinkCode.put(linkCode, senderId);
-        return "Hi! 👋 I'm RemindBot. I send your Google Classroom deadlines right here in Messenger.\n\n"
-                + "To start, tap this link and log in with your school Google account:\n"
-                + publicBaseUrl + "/link?c=" + urlEncode(linkCode)
-                + "\n\nAfter that I'll message you automatically. No need to type anything.";
+        return publicBaseUrl + "/link?c=" + urlEncode(linkCode);
     }
 
     /** Friendly, human-like reply from Claude, using the student's real deadline info as context. */
@@ -703,7 +773,7 @@ public class Main {
 
     /** If the code belongs to a waiting website session, link that session to this Messenger user. */
     private static boolean tryLinkWithCode(HttpClient httpClient, LinkStore linkStore, String pageToken,
-                                           String senderId, String rawCode) throws Exception {
+                                           String publicBaseUrl, String senderId, String rawCode) throws Exception {
         String code = rawCode.trim().toUpperCase(Locale.ROOT);
         String session = sessionByMessengerCode.get(code);
         if (session == null) return false;
@@ -711,7 +781,6 @@ public class Main {
         sessionByMessengerCode.remove(code);
         codeBySession.remove(session);
         bindSessionToPsid(session, senderId, linkStore);
-        facebookDoneSessions.add(session);
         System.out.println("[Messenger Link] Session linked to PSID " + senderId);
 
         if (isFullyConnected(session, linkStore)) {
@@ -720,8 +789,7 @@ public class Main {
                 if (!ok) messengerAnnouncedSessions.remove(session);
             }
         } else {
-            sendMessengerText(httpClient, pageToken, senderId,
-                    "✅ Messenger linked! Now go back to the website and log in with your school Google account.");
+            sendMessengerText(httpClient, pageToken, senderId, continueMessage(publicBaseUrl, senderId));
         }
         return true;
     }
@@ -769,14 +837,14 @@ public class Main {
     private static boolean isFullyConnected(String sessionId, LinkStore store) {
         if (!facebookDoneSessions.contains(sessionId)) return false;
         String key = accountKeyBySession.get(sessionId);
-        if (key == null) return false;
+        if (!isRealPsid(key)) return false; // Messenger "Get Started" must be done first
         StudentLink link = store.get(key);
         return link != null && link.hasGoogle();
     }
 
     private static String nextPageAfterLogin(String sessionId, LinkStore store) {
         if (!isFullyConnected(sessionId, store)) return "/";
-        return isRealPsid(accountKeyBySession.get(sessionId)) ? "/landing" : "/messenger-link";
+        return "/landing";
     }
 
     /** One-time code for this session, shown on the website and used as the m.me ?ref= value. */
@@ -814,6 +882,8 @@ public class Main {
             }
         }
         accountKeyBySession.put(sessionId, psid);
+        rememberFbMapping(sessionId);
+        saveState();
     }
 
     /** If this session is fully connected AND has a real PSID, send the welcome message (once, with retry). */
@@ -914,6 +984,89 @@ public class Main {
         return "";
     }
 
+    // ---------- Saved login state (survives restarts) ----------
+
+    /** Remembers which Messenger user a Facebook account belongs to, so a returning student is recognised. */
+    private static void rememberFbMapping(String sessionId) {
+        String fbId = fbIdBySession.get(sessionId);
+        String key = accountKeyBySession.get(sessionId);
+        if (fbId != null && isRealPsid(key) && !key.equals(fbToPsid.get(fbId))) {
+            fbToPsid.put(fbId, key);
+            saveState();
+        }
+    }
+
+    private static synchronized void saveState() {
+        if (stateFile == null) return;
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (Map.Entry<String, String> e : accountKeyBySession.entrySet()) {
+                String sid = e.getKey();
+                sb.append("S\t").append(sid).append('\t').append(e.getValue()).append('\t')
+                        .append(facebookDoneSessions.contains(sid) ? "1" : "0").append('\t')
+                        .append(fbIdBySession.getOrDefault(sid, "")).append('\n');
+            }
+            for (Map.Entry<String, String> e : fbToPsid.entrySet()) {
+                sb.append("M\t").append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+            }
+            Path tmp = stateFile.resolveSibling(stateFile.getFileName() + ".tmp");
+            Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
+            Files.move(tmp, stateFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            System.err.println("[State] Could not save: " + e.getMessage());
+        }
+    }
+
+    private static void loadState() {
+        if (stateFile == null || !Files.exists(stateFile)) return;
+        try {
+            for (String line : Files.readAllLines(stateFile, StandardCharsets.UTF_8)) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 5 && p[0].equals("S")) {
+                    accountKeyBySession.put(p[1], p[2]);
+                    if (p[3].equals("1")) facebookDoneSessions.add(p[1]);
+                    if (!p[4].isEmpty()) fbIdBySession.put(p[1], p[4]);
+                } else if (p.length >= 3 && p[0].equals("M")) {
+                    fbToPsid.put(p[1], p[2]);
+                }
+            }
+            System.out.println("[State] Loaded " + accountKeyBySession.size() + " sessions, "
+                    + fbToPsid.size() + " linked Facebook accounts");
+        } catch (IOException e) {
+            System.err.println("[State] Could not load: " + e.getMessage());
+        }
+    }
+
+    /** Finds the Page's m.me link by itself (from the Page token) so "Open Messenger" always opens the right chat. */
+    private static String resolveMessengerUrl(String explicit, String pageId, String pageToken) {
+        if (explicit != null && explicit.contains("m.me/")) return explicit;
+        if (!pageId.isBlank()) return "https://m.me/" + pageId;
+        if (!pageToken.isBlank()) {
+            try (HttpClient c = HttpClient.newHttpClient()) {
+                HttpResponse<String> r = c.send(
+                        HttpRequest.newBuilder()
+                                .uri(URI.create("https://graph.facebook.com/" + graphVersion
+                                        + "/me?fields=id,username&access_token=" + urlEncode(pageToken)))
+                                .GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                String username = extractJsonString(r.body(), "username");
+                String id = extractJsonString(r.body(), "id");
+                String handle = (username != null && !username.isBlank()) ? username : id;
+                if (handle != null && !handle.isBlank()) {
+                    System.out.println("[Config] Detected Messenger page: https://m.me/" + handle);
+                    return "https://m.me/" + handle;
+                }
+                System.err.println("[Config] Could not read the Page from the token: " + r.body());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                System.err.println("[Config] Could not detect the Page: " + e.getMessage());
+            }
+        }
+        System.err.println("[Config] Set MESSENGER_PAGE_URL=https://m.me/<your page username> so the Messenger button works.");
+        return "https://www.messenger.com";
+    }
+
     // ---------- Accounts and sessions ----------
 
     /** Decides which account key this browser session belongs to, and remembers it. */
@@ -921,8 +1074,9 @@ public class Main {
         String existing = accountKeyBySession.get(sessionId);
         String key = (existing != null && !existing.isBlank()) ? existing : fallbackKey;
 
-        accountKeyBySession.put(sessionId, key);
+        String previous = accountKeyBySession.put(sessionId, key);
         store.getOrCreate(key);
+        if (!key.equals(previous)) saveState();
         return key;
     }
 
@@ -933,7 +1087,7 @@ public class Main {
         }
         String newSid = randomId("sess");
         exchange.getResponseHeaders().add("Set-Cookie",
-                "sid=" + urlEncode(newSid) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+                "sid=" + urlEncode(newSid) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000"
                         + (cookieSecure ? "; Secure" : ""));
         return newSid;
     }
@@ -1113,7 +1267,7 @@ public class Main {
         return m.find() ? m.group(1) : null;
     }
 
-    private static String extractJsonString(String json, String key) {
+    static String extractJsonString(String json, String key) {
         if (json == null) return null;
         Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
         return m.find() ? unescapeJson(m.group(1)) : null;
@@ -1125,7 +1279,7 @@ public class Main {
         return m.find() ? Long.parseLong(m.group(1)) : null;
     }
 
-    private static String escapeJson(String s) {
+    static String escapeJson(String s) {
         StringBuilder sb = new StringBuilder(s.length() + 16);
         for (char c : s.toCharArray()) {
             switch (c) {
