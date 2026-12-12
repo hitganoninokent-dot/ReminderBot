@@ -777,6 +777,16 @@ public class Main {
         return access;
     }
 
+    /** Kept because DashboardApi calls it. The bot's own messages no longer use it. */
+    public static String findAnyLinkedGoogleToken(HttpClient client, LinkStore store) {
+        for (StudentLink s : store.allLinks()) {
+            if (s.hasGoogle()) {
+                return freshGoogleToken(client, store, s);
+            }
+        }
+        return "";
+    }
+
     // ---------- Accounts and sessions ----------
 
     /** Decides which account key this browser session belongs to, and remembers it. */
@@ -1003,6 +1013,11 @@ public class Main {
     private static void sendText(HttpExchange ex, int code, String type, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", type);
+        if ("HEAD".equalsIgnoreCase(ex.getRequestMethod())) {
+            ex.sendResponseHeaders(code, -1); // HEAD requests must not have a body
+            ex.close();
+            return;
+        }
         ex.sendResponseHeaders(code, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);
