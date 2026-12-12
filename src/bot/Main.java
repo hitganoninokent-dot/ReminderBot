@@ -51,6 +51,15 @@ public class Main {
     private static String googleClientId = "";
     private static String googleClientSecret = "";
     private static byte[] stateKey = new byte[0];
+    // AI chat (optional). Leave ANTHROPIC_API_KEY empty to keep the simple fixed replies.
+    private static String anthropicKey = "";
+    private static String anthropicModel = "claude-haiku-5-5";
+    // Runs message handling off the webhook thread so Facebook gets its 200 quickly
+    private static final java.util.concurrent.ExecutorService MSG_POOL = Executors.newFixedThreadPool(4);
+    // psid -> last reminder attempt (so a failed send is retried every 30 min, not every 10 s)
+    private static final Map<String, Long> lastReminderAttempt = new ConcurrentHashMap<>();
+    // Set VERIFY_WEBHOOK_SIGNATURE=true to reject webhook calls that did not come from Facebook
+    private static boolean verifySignature = false;
 
     // sessionId -> student's account key (real Messenger PSID, or fb_/student_ temporary key)
     private static final Map<String, String> accountKeyBySession = new ConcurrentHashMap<>();
@@ -78,6 +87,11 @@ public class Main {
 
         googleClientId = getEnv(env, "GOOGLE_CLIENT_ID", "");
         googleClientSecret = getEnv(env, "GOOGLE_CLIENT_SECRET", "");
+        anthropicKey = getEnv(env, "ANTHROPIC_API_KEY", "");
+        anthropicModel = getEnv(env, "ANTHROPIC_MODEL", "claude-haiku-5-5");
+        System.out.println("[Config] AI chat enabled: " + !anthropicKey.isBlank());
+        verifySignature = "true".equalsIgnoreCase(getEnv(env, "VERIFY_WEBHOOK_SIGNATURE", "false"));
+        System.out.println("[Config] Webhook signature check: " + verifySignature);
         String googleRedirectUri = getEnv(env, "GOOGLE_REDIRECT_URI", publicBaseUrl + "/auth/google/callback");
 
         String facebookAppId = getEnv(env, "FACEBOOK_APP_ID", "");
@@ -125,11 +139,21 @@ public class Main {
                         if (nowTime.isBefore(scheduled)) continue;
 
                         try {
+                            long nowSec = Instant.now().getEpochSecond();
+                            Long lastTry = lastReminderAttempt.get(link.getPsid());
+                            if (lastTry != null && nowSec - lastTry < 1800) continue; // wait 30 min after a failure
+                            lastReminderAttempt.put(link.getPsid(), nowSec);
                             System.out.println("[Reminder] Sending to " + link.getPsid() + " at " + link.getReminderTime());
                             String token = freshGoogleToken(httpClient, linkStore, link);
                             String msg = classroomService.getNextDeadlineAfterNewestTurnedIn(token, "⏰ ");
-                            sendMessengerText(httpClient, messengerPageToken, link.getPsid(), msg);
-                            linkStore.markSentToday(link.getPsid(), todayStr);
+                            boolean sent = sendMessengerText(httpClient, messengerPageToken, link.getPsid(), msg);
+                            if (sent) {
+                                linkStore.markSentToday(link.getPsid(), todayStr);
+                                lastReminderAttempt.remove(link.getPsid());
+                            } else {
+                                System.err.println("[Reminder] Not delivered to " + link.getPsid()
+                                        + ". It will be retried, and sent as soon as the student messages the Page.");
+                            }
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                             return;
@@ -438,6 +462,10 @@ public class Main {
                     String sessionId = getOrCreateSession(exchange);
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     String time = parseQuery(body).get("time");
+                    if (time == null || !time.matches("\\d{2}:\\d{2}")) {
+                        redirect(exchange, "/");
+                        return;
+                    }
 
                     String key = resolveAccountKey(sessionId, "student_" + sessionId, linkStore);
                     linkStore.saveReminderTime(key, time);
@@ -492,25 +520,52 @@ public class Main {
                     }
 
                     if ("POST".equalsIgnoreCase(method)) {
-                        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                        byte[] raw = exchange.getRequestBody().readAllBytes();
+                        if (verifySignature) {
+                            String sig = exchange.getRequestHeaders().getFirst("X-Hub-Signature-256");
+                            boolean ok = false;
+                            if (!facebookAppSecret.isBlank() && sig != null) {
+                                String expected = "sha256=" + hmacSha256Hex(facebookAppSecret, raw);
+                                ok = MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                                        sig.getBytes(StandardCharsets.UTF_8));
+                            }
+                            if (!ok) {
+                                System.err.println("[Webhook] Rejected: bad signature. FACEBOOK_APP_SECRET must be the secret "
+                                        + "of the app that owns this Page webhook, or set VERIFY_WEBHOOK_SIGNATURE=false.");
+                                sendText(exchange, 403, "text/plain; charset=UTF-8", "Bad signature");
+                                return;
+                            }
+                        }
+                        String body = new String(raw, StandardCharsets.UTF_8);
                         System.out.println("[Webhook] " + (body.length() > 600 ? body.substring(0, 600) + "…" : body));
 
-                        boolean isEcho = body.contains("\"is_echo\":true") || body.contains("\"is_echo\": true");
-                        String senderId = extractSenderId(body);
-                        String recipientId = extractRecipientId(body);
-                        String text = extractJsonString(body, "text");
-                        String ref = extractRef(body);
-                        boolean isPostback = body.contains("\"postback\"");
+                        // Facebook can batch several events in one call, so handle each one
+                        for (String event : splitEvents(body)) {
+                            boolean isEcho = event.contains("\"is_echo\":true") || event.contains("\"is_echo\": true");
+                            String senderId = extractSenderId(event);
+                            String recipientId = extractRecipientId(event);
+                            String text = extractJsonString(event, "text");
+                            String ref = extractRef(event);
+                            boolean isPostback = event.contains("\"postback\"");
+                            String mid = extractJsonString(event, "mid");
 
-                        if (!isEcho && senderId != null && !senderId.isBlank()
-                                && !senderId.equals(recipientId)
-                                && (text != null || ref != null || isPostback)) {
+                            if (isEcho || senderId == null || senderId.isBlank() || senderId.equals(recipientId)) continue;
+                            if (text == null && ref == null && !isPostback) continue; // receipts, typing, etc.
+                            if (mid != null && !claimOauthCode("mid:" + mid)) continue; // Facebook retry of the same message
                             if (messengerPageToken.isBlank()) {
                                 System.err.println("[Webhook] MESSENGER_PAGE_ACCESS_TOKEN is empty, cannot reply");
-                            } else {
-                                handleIncoming(httpClient, linkStore, classroomService, messengerPageToken,
-                                        publicBaseUrl, senderId, text, ref);
+                                continue;
                             }
+                            MSG_POOL.submit(() -> {
+                                try {
+                                    handleIncoming(httpClient, linkStore, classroomService, messengerPageToken,
+                                            publicBaseUrl, senderId, text, ref);
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                } catch (Exception e) {
+                                    System.err.println("[Webhook] Handler error: " + e);
+                                }
+                            });
                         }
 
                         sendText(exchange, 200, "text/plain; charset=UTF-8", "EVENT_RECEIVED");
@@ -518,9 +573,6 @@ public class Main {
                     }
 
                     sendText(exchange, 405, "text/plain; charset=UTF-8", "Method Not Allowed");
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    sendText(exchange, 500, "text/plain; charset=UTF-8", "Interrupted: " + e.getMessage());
                 } catch (Exception e) {
                     System.err.println("[Webhook] Error: " + e);
                     sendText(exchange, 500, "text/plain; charset=UTF-8", "Error: " + e.getMessage());
@@ -536,16 +588,16 @@ public class Main {
 
     // ---------- Messenger message handling ----------
 
-    /** Handles one incoming Messenger event: link code (ref or typed), Get Started, or a command. */
+    /** Handles one incoming Messenger event: link code (ref or typed), Get Started, or a normal message. */
     private static void handleIncoming(HttpClient httpClient, LinkStore linkStore, ClassroomService classroomService,
                                        String pageToken, String publicBaseUrl, String senderId,
                                        String text, String ref) throws Exception {
         linkStore.getOrCreate(senderId);
+        // The student just wrote to us, so Facebook's 24h window is open: let a waiting reminder go out now
+        lastReminderAttempt.remove(senderId);
 
         // 1) One-tap link: m.me/<page>?ref=CODE arrives as ref (Get Started or referral event)
         if (ref != null && tryLinkWithCode(httpClient, linkStore, pageToken, senderId, ref)) return;
-
-        String trimmed = text == null ? "" : text.trim().toLowerCase();
 
         // 2) Typed code fallback
         if (text != null) {
@@ -554,27 +606,98 @@ public class Main {
             if (tryLinkWithCode(httpClient, linkStore, pageToken, senderId, candidate)) return;
         }
 
-        // 3) Commands
-        if (trimmed.equals("reminders") || trimmed.equals("reminder") || trimmed.equals("due")) {
-            StudentLink link = linkStore.get(senderId);
-            if (link == null || !link.hasGoogle()) {
-                sendMessengerText(httpClient, pageToken, senderId,
-                        "I can't see your Classroom yet. Send \"login\" to connect your school Google account.");
-                return;
-            }
+        StudentLink link = linkStore.get(senderId);
+        boolean connected = link != null && link.hasGoogle();
+
+        // 3) Not connected yet: whatever they say, show them the one link they need
+        if (!connected) {
+            sendMessengerText(httpClient, pageToken, senderId, connectMessage(publicBaseUrl, senderId));
+            return;
+        }
+
+        // 4) Connected student
+        String trimmed = text == null ? "" : text.trim().toLowerCase(Locale.ROOT);
+        if (text == null) { // Get Started tapped again
+            sendMessengerText(httpClient, pageToken, senderId,
+                    "Welcome back! 👋 Send \"due\" to see your next deadline, or just ask me anything about your schoolwork.");
+        } else if (trimmed.equals("reminders") || trimmed.equals("reminder") || trimmed.equals("due")) {
             String token = freshGoogleToken(httpClient, linkStore, link);
             sendMessengerText(httpClient, pageToken, senderId,
                     classroomService.getNextDeadlineAfterNewestTurnedIn(token, ""));
         } else if (trimmed.equals("login") || trimmed.equals("connect") || trimmed.equals("link")) {
-            String linkCode = randomId("lc");
-            psidByLinkCode.put(linkCode, senderId);
             sendMessengerText(httpClient, pageToken, senderId,
-                    "Log in with Facebook and Google here:\n" + publicBaseUrl + "/link?c=" + urlEncode(linkCode));
+                    "You're already connected ✅ I'll send your next deadline every day at "
+                            + link.getReminderTime() + ". You can change the time here: " + publicBaseUrl);
+        } else if (!anthropicKey.isBlank()) {
+            sendMessengerText(httpClient, pageToken, senderId,
+                    aiReply(httpClient, classroomService, linkStore, link, text));
         } else {
             sendMessengerText(httpClient, pageToken, senderId,
-                    "Hi! I'm RemindBot.\n"
-                            + "• Send \"login\" to connect your accounts\n"
-                            + "• Send \"due\" to see your next deadline");
+                    "Hi! I'm RemindBot 👋\n• Send \"due\" to see your next deadline\n"
+                            + "• I also send it to you automatically every day.");
+        }
+    }
+
+    /** First message for a student who has not connected yet: one link, no commands to learn. */
+    private static String connectMessage(String publicBaseUrl, String senderId) {
+        if (psidByLinkCode.size() > 5000) psidByLinkCode.clear();
+        String linkCode = randomId("lc");
+        psidByLinkCode.put(linkCode, senderId);
+        return "Hi! 👋 I'm RemindBot. I send your Google Classroom deadlines right here in Messenger.\n\n"
+                + "To start, tap this link and log in with your school Google account:\n"
+                + publicBaseUrl + "/link?c=" + urlEncode(linkCode)
+                + "\n\nAfter that I'll message you automatically. No need to type anything.";
+    }
+
+    /** Friendly, human-like reply from Claude, using the student's real deadline info as context. */
+    private static String aiReply(HttpClient httpClient, ClassroomService classroomService, LinkStore linkStore,
+                                  StudentLink link, String userText) {
+        String fallback = "I'm RemindBot 👋 Send \"due\" to see your next deadline.";
+        try {
+            String context;
+            try {
+                String token = freshGoogleToken(httpClient, linkStore, link);
+                context = "Their next deadline info:\n" + classroomService.getNextDeadlineAfterNewestTurnedIn(token, "");
+            } catch (Exception e) {
+                context = "Their Classroom info could not be loaded right now.";
+            }
+
+            String system = "You are RemindBot, a friendly study buddy for school students, chatting on Messenger. "
+                    + "The student has already connected their school Google Classroom, so never ask them to log in. "
+                    + "Reply like a kind, natural person: short (1-4 sentences), warm, and in the same language "
+                    + "the student uses (English, Filipino or Taglish). A little encouragement and an emoji are fine. "
+                    + "You only know what is in the context below. Never invent deadlines, subjects or grades. "
+                    + "If you don't know, say so and suggest sending \"due\". You can also give study tips.\n\n"
+                    + "Context:\n" + context;
+
+            String payload = "{\"model\":\"" + escapeJson(anthropicModel) + "\","
+                    + "\"max_tokens\":400,"
+                    + "\"system\":\"" + escapeJson(system) + "\","
+                    + "\"messages\":[{\"role\":\"user\",\"content\":\"" + escapeJson(userText) + "\"}]}";
+
+            HttpResponse<String> res = httpClient.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("https://api.anthropic.com/v1/messages"))
+                            .header("content-type", "application/json")
+                            .header("x-api-key", anthropicKey)
+                            .header("anthropic-version", "2023-06-01")
+                            .timeout(java.time.Duration.ofSeconds(25))
+                            .POST(HttpRequest.BodyPublishers.ofString(payload))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            if (res.statusCode() / 100 != 2) {
+                System.err.println("[AI] Error " + res.statusCode() + ": " + res.body());
+                return fallback;
+            }
+            String answer = extractJsonString(res.body(), "text");
+            return (answer == null || answer.isBlank()) ? fallback : answer.trim();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return fallback;
+        } catch (Exception e) {
+            System.err.println("[AI] Failed: " + e.getMessage());
+            return fallback;
         }
     }
 
@@ -676,13 +799,17 @@ public class Main {
         StudentLink current = store.getOrCreate(psid);
         if (existing != null && !existing.isBlank() && !existing.equals(psid)) {
             StudentLink old = store.get(existing);
-            if (old != null && old.hasGoogle() && !current.hasGoogle()) {
+            if (old != null && old.hasGoogle()) {
+                boolean hadGoogle = current.hasGoogle();
                 String rt = old.getGoogleRefreshToken();
+                // The login the student just did is newer than anything stored, so it wins
                 store.saveGoogleTokens(psid, old.getGoogleAccessToken(),
                         (rt == null || rt.isBlank()) ? null : rt, old.getGoogleTokenExpiry());
-                try {
-                    store.saveReminderTime(psid, old.getReminderTime());
-                } catch (RuntimeException ignored) {
+                if (!hadGoogle) {
+                    try {
+                        store.saveReminderTime(psid, old.getReminderTime());
+                    } catch (RuntimeException ignored) {
+                    }
                 }
             }
         }
@@ -989,7 +1116,7 @@ public class Main {
     private static String extractJsonString(String json, String key) {
         if (json == null) return null;
         Matcher m = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
-        return m.find() ? m.group(1).replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n") : null;
+        return m.find() ? unescapeJson(m.group(1)) : null;
     }
 
     private static Long extractJsonLong(String json, String key) {
@@ -999,7 +1126,77 @@ public class Main {
     }
 
     private static String escapeJson(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
+        StringBuilder sb = new StringBuilder(s.length() + 16);
+        for (char c : s.toCharArray()) {
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (c < 0x20) sb.append("\\").append('u').append(String.format("%04x", (int) c));
+                    else sb.append(c);
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Reverses JSON string escapes, including emoji and accents that Facebook sends as unicode escapes. */
+    private static String unescapeJson(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\\' || i + 1 >= s.length()) {
+                sb.append(c);
+                continue;
+            }
+            char n = s.charAt(++i);
+            switch (n) {
+                case 'n' -> sb.append('\n');
+                case 'r' -> sb.append('\r');
+                case 't' -> sb.append('\t');
+                case 'b' -> sb.append('\b');
+                case 'f' -> sb.append('\f');
+                case 'u' -> {
+                    if (i + 4 < s.length()) {
+                        try {
+                            sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
+                            i += 4;
+                        } catch (NumberFormatException e) {
+                            sb.append("\\").append('u');
+                        }
+                    } else {
+                        sb.append("\\").append('u');
+                    }
+                }
+                default -> sb.append(n); // \" \\ \/
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Splits a webhook body into one chunk per event (Facebook may batch several in one call). */
+    private static java.util.List<String> splitEvents(String body) {
+        java.util.List<Integer> starts = new java.util.ArrayList<>();
+        Matcher m = Pattern.compile("\"sender\"\\s*:\\s*\\{").matcher(body);
+        while (m.find()) starts.add(m.start());
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = 0; i < starts.size(); i++) {
+            out.add(body.substring(starts.get(i), i + 1 < starts.size() ? starts.get(i + 1) : body.length()));
+        }
+        return out;
+    }
+
+    private static String hmacSha256Hex(String secret, byte[] data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return java.util.HexFormat.of().formatHex(mac.doFinal(data));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static String escapeHtml(String s) {
