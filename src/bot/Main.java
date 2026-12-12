@@ -399,14 +399,19 @@ public class Main {
 
                     // Returning student: this Facebook account was linked to a Messenger user before
                     String knownPsid = fbIdKnown ? fbToPsid.get(fbId) : null;
+                    if (fbIdKnown) fbIdBySession.put(sessionId, fbId);
                     String key;
                     if (knownPsid != null && !isRealPsid(accountKeyBySession.get(sessionId))) {
                         bindSessionToPsid(sessionId, knownPsid, linkStore);
                         key = knownPsid;
+                    } else if (fbIdKnown && isRealPsid(parsedId)) {
+                        // Use the Facebook user's real PSID as the account key, so the bot can
+                        // message the student without requiring a separate Messenger "Get Started".
+                        bindSessionToPsid(sessionId, parsedId, linkStore);
+                        key = parsedId;
                     } else {
                         key = resolveAccountKey(sessionId, fbId, linkStore);
                     }
-                    if (fbIdKnown) fbIdBySession.put(sessionId, fbId);
                     facebookDoneSessions.add(sessionId);
                     rememberFbMapping(sessionId);
                     saveState();
