@@ -24,8 +24,11 @@
     import java.time.LocalTime;
     import java.time.ZoneId;
     import java.time.format.DateTimeFormatter;
+    import java.util.ArrayList;
     import java.util.Base64;
     import java.util.HashMap;
+    import java.util.LinkedHashMap;
+    import java.util.List;
     import java.util.Locale;
     import java.util.Map;
     import java.util.Set;
@@ -88,6 +91,7 @@
                     facebookAppSecret + "|" + googleClientSecret + "|remindbot").getBytes(StandardCharsets.UTF_8);
     
             LinkStore linkStore = new LinkStore(dataDir.resolve("student_links.json"));
+            StudyStore studyStore = new StudyStore(dataDir.resolve("study_store.txt"));
     
             try (HttpClient httpClient = HttpClient.newHttpClient()) {
                 ClassroomService classroomService = new ClassroomService(httpClient, zone);
@@ -478,6 +482,30 @@
                     }
                 });
     
+                // Dashboard page (requires full login)
+                server.createContext("/app", exchange -> {
+                    try {
+                        if (currentKey(exchange, linkStore) == null) {
+                            redirect(exchange, "/");
+                            return;
+                        }
+                        sendText(exchange, 200, "text/html; charset=UTF-8", DashboardPage.HTML);
+                    } catch (Exception e) {
+                        sendText(exchange, 500, "text/plain; charset=UTF-8", "Error: " + e.getMessage());
+                    }
+                });
+    
+                // Dashboard APIs
+                server.createContext("/api", exchange -> {
+                    String key = currentKey(exchange, linkStore);
+                    if (key == null) {
+                        sendText(exchange, 401, "text/plain; charset=UTF-8", "login required");
+                        return;
+                    }
+                    DashboardApi.handle(exchange, key, studyStore, linkStore,
+                            classroomService, httpClient, zone);
+                });
+    
                 // Messenger webhook
                 server.createContext("/webhook", exchange -> {
                     try {
@@ -588,6 +616,38 @@
                 System.err.println("[Connect] Failed to send first message: " + e.getMessage());
             }
         }
+    
+        /** Returns the connected student key for this browser session, or null if not fully connected. */
+        private static String currentKey(HttpExchange exchange, LinkStore linkStore) {
+            String sessionId = getOrCreateSession(exchange);
+            if (!isFullyConnected(sessionId, linkStore)) return null;
+            return accountKeyBySession.get(sessionId);
+        }
+    
+        private static Map<String, Object> itemMap(StudyStore.Item item) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", item.id);
+            m.put("text", item.text);
+            m.put("done", item.done);
+            return m;
+        }
+    
+        private static Map<String, Object> stateMap(String key, StudyStore studyStore, ZoneId zone) {
+            List<Object> tasks = new ArrayList<>();
+            for (StudyStore.Item t : studyStore.tasks(key)) tasks.add(itemMap(t));
+            List<Object> notes = new ArrayList<>();
+            for (StudyStore.Item n : studyStore.notes(key)) notes.add(itemMap(n));
+            Map<String, Object> stats = new LinkedHashMap<>();
+            LocalDate today = LocalDate.now(zone);
+            stats.put("today", studyStore.focusToday(key, today));
+            stats.put("total", studyStore.focusTotal(key));
+            stats.put("streak", studyStore.streak(key, today));
+            Map<String, Object> root = new LinkedHashMap<>();
+            root.put("tasks", tasks);
+            root.put("notes", notes);
+            root.put("stats", stats);
+            return root;
+        }
 
         /** Reads landing.html from the jar/classpath (src/main/resources), or from the working folder. */
         /** Returns the built-in landing page. */
@@ -606,7 +666,7 @@
         // ---------- Google tokens ----------
     
         /** Returns a valid Google access token, refreshing it with the refresh token when expired. */
-        private static String freshGoogleToken(HttpClient client, LinkStore store, StudentLink link) {
+        public static String freshGoogleToken(HttpClient client, LinkStore store, StudentLink link) {
             if (link == null) return "";
             String access = link.getGoogleAccessToken();
             long now = Instant.now().getEpochSecond();
@@ -644,7 +704,7 @@
             return access;
         }
     
-        private static String findAnyLinkedGoogleToken(HttpClient client, LinkStore store) {
+        public static String findAnyLinkedGoogleToken(HttpClient client, LinkStore store) {
             for (StudentLink s : store.allLinks()) {
                 if (s.hasGoogle()) {
                     return freshGoogleToken(client, store, s);
@@ -822,7 +882,7 @@
             return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
         }
     
-        private static Map<String, String> parseQuery(String rawQuery) {
+        public static Map<String, String> parseQuery(String rawQuery) {
             Map<String, String> params = new HashMap<>();
             if (rawQuery == null || rawQuery.isBlank()) return params;
             for (String pair : rawQuery.split("&")) {
