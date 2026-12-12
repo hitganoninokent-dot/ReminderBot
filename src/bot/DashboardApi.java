@@ -168,13 +168,12 @@ final class DashboardApi {
             return sb.toString();
         }
         if (trimmed.equals("stats")) {
-            Map<String, Object> state = stateMap(key, studyStore, zone);
-            Map<String, Object> stats = (Map<String, Object>) state.get("stats");
-            if (stats != null) {
-                return "Today: " + stats.get("today") + " min, Total: " + stats.get("total")
-                        + " min, Streak: " + stats.get("streak") + " days";
-            }
-            return "Stats unavailable.";
+            LocalDate today = LocalDate.now(zone);
+            int todayMin = studyStore.focusToday(key, today);
+            int totalMin = studyStore.focusTotal(key);
+            int streak = studyStore.streak(key, today);
+            return "Today: " + todayMin + " min, Total: " + totalMin
+                    + " min, Streak: " + streak + " days";
         }
         if (trimmed.equals("tip")) {
             return "Tip: Take a short walk and stretch for a few minutes.";

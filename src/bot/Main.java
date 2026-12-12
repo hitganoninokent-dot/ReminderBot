@@ -24,11 +24,8 @@
     import java.time.LocalTime;
     import java.time.ZoneId;
     import java.time.format.DateTimeFormatter;
-    import java.util.ArrayList;
     import java.util.Base64;
     import java.util.HashMap;
-    import java.util.LinkedHashMap;
-    import java.util.List;
     import java.util.Locale;
     import java.util.Map;
     import java.util.Set;
@@ -609,8 +606,7 @@
             try {
                 StudentLink link = store.get(psid);
                 if (link == null || !link.hasGoogle()) return;
-                String token = freshGoogleToken(httpClient, store, link);
-                String msg = classroomService.getNextDeadlineAfterNewestTurnedIn(token, "✅ Connected! ");
+                String msg = "✅ Welcome! Your Facebook Messenger and Google Classroom accounts are now connected.";
                 sendMessengerText(httpClient, messengerPageToken, psid, msg);
             } catch (Exception e) {
                 System.err.println("[Connect] Failed to send first message: " + e.getMessage());
@@ -623,33 +619,7 @@
             if (!isFullyConnected(sessionId, linkStore)) return null;
             return accountKeyBySession.get(sessionId);
         }
-    
-        private static Map<String, Object> itemMap(StudyStore.Item item) {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", item.id);
-            m.put("text", item.text);
-            m.put("done", item.done);
-            return m;
-        }
-    
-        private static Map<String, Object> stateMap(String key, StudyStore studyStore, ZoneId zone) {
-            List<Object> tasks = new ArrayList<>();
-            for (StudyStore.Item t : studyStore.tasks(key)) tasks.add(itemMap(t));
-            List<Object> notes = new ArrayList<>();
-            for (StudyStore.Item n : studyStore.notes(key)) notes.add(itemMap(n));
-            Map<String, Object> stats = new LinkedHashMap<>();
-            LocalDate today = LocalDate.now(zone);
-            stats.put("today", studyStore.focusToday(key, today));
-            stats.put("total", studyStore.focusTotal(key));
-            stats.put("streak", studyStore.streak(key, today));
-            Map<String, Object> root = new LinkedHashMap<>();
-            root.put("tasks", tasks);
-            root.put("notes", notes);
-            root.put("stats", stats);
-            return root;
-        }
 
-        /** Reads landing.html from the jar/classpath (src/main/resources), or from the working folder. */
         /** Returns the built-in landing page. */
         private static String loadLandingHtml() {
             return LandingPage.HTML;
