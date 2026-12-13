@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 
 /** Handles everything Messenger sends to /webhook. */
 final class Chat {
@@ -75,10 +76,17 @@ final class Chat {
         if ("GET_STARTED".equals(payload) && text == null) text = "Hi!";
         if (text == null || text.isBlank()) return;
 
+        // Testing helper: send "reset" to see the first-time welcome again
+        if ("reset".equalsIgnoreCase(text.trim())) {
+            s.welcomed = false;
+            welcome(s);
+            return;
+        }
+
         Facebook.typing(psid);
         try {
             List<Task> tasks = Google.pending(s);
-            if (Config.ANTHROPIC_API_KEY.isBlank()) {          // no AI key: plain replies
+            if (Config.ANTHROPIC_API_KEY.isBlank()) {          // no AI key: simple friendly replies
                 simpleReply(s, psid, text, tasks);
                 return;
             }
@@ -95,29 +103,80 @@ final class Chat {
         }
     }
 
-    /** Free mode: no AI, just the task list and simple reminder commands. */
+    // ---------- free mode (no AI key): friendly rule-based replies ----------
+
+    private static String pick(String... options) {
+        return options[ThreadLocalRandom.current().nextInt(options.length)];
+    }
+
+    private static boolean has(String t, String... words) {
+        for (String w : words) if (t.contains(w)) return true;
+        return false;
+    }
+
     private static void simpleReply(Store.Student s, String psid, String text, List<Task> tasks) {
-        String t = text.toLowerCase();
+        String t = text.toLowerCase().trim();
+        String first = Util.firstName(s.name);
         String reply;
-        if (t.contains("turn off") || t.contains("stop") || t.contains("pause")) {
+
+        if (has(t, "turn off", "stop", "pause")) {
             s.remindersEnabled = false;
             Store.save();
-            reply = "Reminders are off. Say \"turn on reminders\" anytime to resume.";
-        } else if (t.contains("turn on") || t.contains("resume") || t.contains("start reminders")) {
+            reply = "Okay, reminders are off. Say \"turn on reminders\" whenever you want them back \uD83D\uDC4D";
+
+        } else if (has(t, "turn on", "resume", "start reminders", "unpause")) {
             s.remindersEnabled = true;
             s.snoozedUntil = 0;
             Store.save();
-            reply = "Reminders are on again \uD83D\uDE0A";
-        } else if (tasks.isEmpty()) {
-            reply = "You're all caught up in Google Classroom \uD83C\uDF89";
-        } else {
-            StringBuilder sb = new StringBuilder("Here's what's still due:\n");
-            int n = 0;
-            for (Task k : tasks) {
-                if (++n > 8) break;
-                sb.append("\u2022 ").append(Util.taskLine(k)).append('\n');
+            reply = "Reminders are back on! I've got you \uD83D\uDCAA";
+
+        } else if (has(t, "thank", "salamat", "thx") || t.equals("ty") || t.equals("tysm")) {
+            reply = pick("You're welcome, " + first + "! \uD83D\uDE0A",
+                    "Anytime! Good luck with your tasks \uD83D\uDCAA",
+                    "No problem! I'm here if you need me \uD83D\uDE0A",
+                    "Walang anuman, " + first + "! \uD83D\uDE0A");
+
+        } else if (t.matches("(?s)^(hi+|hello+|hey+|yo+|hola|kumusta|kamusta|musta|good (morning|afternoon|evening)|gm)\\b.*")) {
+            reply = pick("Hey " + first + "! \uD83D\uDC4B Want me to check what's due?",
+                    "Hi " + first + "! How's school going? Ask me \"what's due?\" anytime \uD83D\uDE0A",
+                    "Hello! \uD83D\uDC4B I'm here if you want to see your tasks.");
+
+        } else if (has(t, "how are you", "how r u", "kumusta ka", "musta ka")) {
+            reply = pick("I'm good, thanks for asking! \uD83D\uDE0A How about you? Need anything for school?",
+                    "Doing great! Ready to help you stay on top of your tasks \uD83D\uDCAA");
+
+        } else if (has(t, "bye", "good night", "goodnight", "see you", "ingat")) {
+            reply = pick("Bye " + first + "! Take care \uD83D\uDC4B",
+                    "Goodnight! Rest well \uD83C\uDF19",
+                    "See you! I'll remind you if something's coming up \uD83D\uDE0A");
+
+        } else if (t.matches("^(ok+|okay+|k|sige|sure|got it|noted|alright|cool|nice|good)[.! ]*$")) {
+            reply = pick("Sige! \uD83D\uDC4D", "Got it \uD83D\uDE0A", "Awesome! \uD83D\uDC4D");
+
+        } else if (has(t, "who are you", "what can you do", "help", "commands")) {
+            reply = "I'm " + Config.BOT_NAME + ", your study buddy \uD83D\uDCDA I check your Google Classroom and remind you "
+                    + "before work is due. Ask me \"what's due?\", or say \"turn off reminders\" / \"turn on reminders\".";
+
+        } else if (has(t, "due", "task", "pending", "assignment", "homework", "deadline", "activity",
+                "todo", "to do", "gawain", "buluhaton", "ipasa", "submit")) {
+            if (tasks.isEmpty()) {
+                reply = "You're all caught up in Google Classroom, " + first + "! \uD83C\uDF89";
+            } else {
+                StringBuilder sb = new StringBuilder("Here's what's still due, " + first + ":\n");
+                int n = 0;
+                for (Task k : tasks) {
+                    if (++n > 8) break;
+                    String line = Util.taskLine(k);
+                    if (line.startsWith("- ")) line = line.substring(2);
+                    sb.append("\u2022 ").append(line).append('\n');
+                }
+                if (tasks.size() > 8) sb.append("+ ").append(tasks.size() - 8).append(" more");
+                reply = sb.toString().trim();
             }
-            reply = sb.toString().trim();
+
+        } else {
+            reply = pick("I'm still learning to chat \uD83D\uDE05 but I can show you what's due. Just ask \"what's due?\"",
+                    "Hmm, I didn't catch that \uD83D\uDE05 Try asking \"what's due?\" or say \"help\".");
         }
         Facebook.send(psid, reply, "RESPONSE", true);
     }
@@ -127,8 +186,8 @@ final class Chat {
         Store.linkPsid(s, psid);
         Facebook.typing(psid);
         if (!s.welcomed) welcome(s);
-        else Facebook.send(psid, "Welcome back, " + Util.firstName(s.name)
-                + "! Ask me \"what's due?\" anytime \uD83D\uDE0A", "RESPONSE", true);
+        else Facebook.send(psid, "Hi " + Util.firstName(s.name)
+                + "! I'm connected to your Google Classroom. Ask me \"what's due?\" anytime \uD83D\uDE0A", "RESPONSE", true);
     }
 
     static void welcome(Store.Student s) {
