@@ -16,9 +16,6 @@ final class Config {
 
     static final String GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", "");
     static final String GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", "");
-    static final String LLM_API_KEY = env("LLM_API_KEY", "");
-    static final String LLM_BASE_URL = env("LLM_BASE_URL", "https://api.groq.com/openai/v1");
-    static final String LLM_MODEL = env("LLM_MODEL", "llama-3.3-70b-versatile");
 
     static final String FB_APP_ID = env("FB_APP_ID", "");
     static final String FB_APP_SECRET = env("FB_APP_SECRET", "");
@@ -28,6 +25,16 @@ final class Config {
     static final String VERIFY_TOKEN = env("VERIFY_TOKEN", "reminderbot_verify");
     static final String GRAPH = "https://graph.facebook.com/v21.0";
 
+    // Free chat AI (Groq by default). Works with any OpenAI-style provider.
+    static final String LLM_API_KEY = env("LLM_API_KEY", "");
+    static final String LLM_BASE_URL = env("LLM_BASE_URL", "https://api.groq.com/openai/v1");
+    static final String LLM_MODEL = env("LLM_MODEL", "llama-3.3-70b-versatile");
+
+    // Optional: Google Gemini (only used if LLM_API_KEY is empty)
+    static final String GEMINI_API_KEY = env("GEMINI_API_KEY", "");
+    static final String GEMINI_MODEL = env("GEMINI_MODEL", "gemini-flash-lite-latest");
+
+    // Optional: Claude (paid, only used if no other AI key is set)
     static final String ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", "");
     static final String AI_MODEL = env("AI_MODEL", "claude-haiku-5-5");
     static final String BOT_NAME = env("BOT_NAME", "Remi");
