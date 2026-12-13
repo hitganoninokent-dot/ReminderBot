@@ -3,57 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your dashboard – ReminderBot</title>
+  <title>Your dashboard – RemiBot</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="brand">Reminder<span>Bot</span></div>
+    <a class="logo" href="/">
+      <span class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </span>
+      <span class="logo-word">Remi<span class="logo-tag">Bot</span></span>
+    </a>
     <button class="btn small" id="logout" type="button">Sign out</button>
   </header>
 
   <main class="dash">
     <div id="err" class="err" hidden></div>
-    <h1 id="hello">Hi!</h1>
-    <p class="sub" id="sub">Finish the steps below so Remi can start reminding you.</p>
 
-    <div class="cols">
-      <section class="panel">
-        <h2>Connect Remi</h2>
-        <ul class="checklist">
-          <li>
-            <span class="tick done">✓</span>
-            <div><b>Signed in with Google</b><small id="gmail"></small></div>
-          </li>
-          <li>
-            <span class="tick" id="t2">2</span>
-            <div>
-              <b>Connect Facebook</b>
-              <small id="fbtext">Confirms your Facebook account for Messenger.</small>
-              <a class="btn small" id="fbbtn" href="/auth/facebook">Connect Facebook</a>
-            </div>
-          </li>
-          <li>
-            <span class="tick" id="t3">3</span>
-            <div>
-              <b>Open Messenger and tap Get Started</b>
-              <small id="mtext">Available after Facebook is connected.</small>
-              <small id="codebox" hidden>Chat not recognizing you? Send Remi this exact message: <b id="code"></b></small>
-              <a class="btn small primary" id="mbtn" href="/go/messenger" aria-disabled="true">Open Messenger</a>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <section class="panel">
-        <h2>Still to turn in</h2>
-        <div id="tasks"><p class="empty">Checking Google Classroom…</p></div>
-      </section>
+    <div class="dash-head">
+      <h1 id="hello">Hi!</h1>
+      <p class="sub" id="sub">Finish the steps below so Remi can start reminding you.</p>
     </div>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Connect Remi</h2></div>
+      <ul class="checklist">
+        <li>
+          <span class="tick done">✓</span>
+          <div>
+            <b>Signed in with Google</b>
+            <small id="gmail"></small>
+          </div>
+        </li>
+        <li>
+          <span class="tick" id="t2">2</span>
+          <div>
+            <b>Connect Facebook</b>
+            <small id="fbtext">Confirms your Facebook account for Messenger.</small>
+            <a class="btn small" id="fbbtn" href="/auth/facebook">Connect Facebook</a>
+          </div>
+        </li>
+        <li>
+          <span class="tick" id="t3">3</span>
+          <div>
+            <b>Open Messenger and tap Get Started</b>
+            <small id="mtext">Available after Facebook is connected.</small>
+            <small id="codebox" hidden>Chat not recognizing you? Send Remi this exact message: <b id="code"></b></small>
+            <a class="btn small primary" id="mbtn" href="/go/messenger" aria-disabled="true">Open Messenger</a>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Still to turn in</h2>
+        <span class="count" id="count" hidden>0</span>
+      </div>
+      <div id="tasks"><p class="empty">Checking Google Classroom…</p></div>
+    </section>
   </main>
 </div>
 
@@ -110,7 +122,13 @@
       const r = await fetch('/api/tasks');
       if (!r.ok) throw new Error();
       const tasks = await r.json();
-      if (!tasks.length) { box.innerHTML = '<p class="empty">You\'re all caught up. Nothing left to turn in. 🎉</p>'; return; }
+      if (!tasks.length) {
+        $('count').hidden = true;
+        box.innerHTML = '<p class="empty">You\'re all caught up. Nothing left to turn in. 🎉</p>';
+        return;
+      }
+      $('count').textContent = tasks.length + ' left';
+      $('count').hidden = false;
       box.innerHTML = tasks.map((t) => {
         const late = t.due && new Date(t.due) < new Date();
         return `<div class="task">
@@ -119,6 +137,7 @@
       </div>`;
       }).join('');
     } catch {
+      $('count').hidden = true;
       box.innerHTML = '<p class="empty">Couldn\'t load your tasks. Sign out and sign in with Google again.</p>';
     }
   }
