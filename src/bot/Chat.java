@@ -4,9 +4,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
 
-/** Handles everything Messenger sends to /webhook. */
+/** Handles everything Messenger sends to /webhook. Every chat message is answered by the AI. */
 final class Chat {
     private Chat() {}
 
@@ -29,7 +28,8 @@ final class Chat {
         // 1) Linking: website button -> m.me/PAGE?ref=TOKEN -> Get Started
         String ref = Json.str(Json.asObject(postback.get("referral")), "ref");
         if (ref == null) ref = Json.str(Json.asObject(ev.get("referral")), "ref");
-        System.out.println("[Chat] event=" + ev.keySet() + " ref=" + (ref != null ? "yes" : "no"));
+        System.out.println("[Chat] event=" + ev.keySet() + " ref=" + (ref != null ? "yes" : "no")
+                + " ai=" + Ai.enabled());
         if (ref != null) {
             Store.Student s = Store.byLink(ref);
             if (s != null) {
@@ -85,13 +85,31 @@ final class Chat {
 
         Facebook.typing(psid);
         try {
-            List<Task> tasks = Google.pending(s);
-            if (Config.ANTHROPIC_API_KEY.isBlank()) {          // no AI key: simple friendly replies
-                simpleReply(s, psid, text, tasks);
+            if (reminderCommand(s, psid, text)) return;        // reminders on/off commands
+
+            if (!Ai.enabled()) {
+                Facebook.send(psid, "My chat brain isn't set up yet. Please ask the admin to add the AI key \uD83D\uDE4F", "RESPONSE", false);
                 return;
             }
+
+            List<Task> tasks = Google.pending(s);
             Store.addMsg(s.id, "user", text);
-            String reply = Ai.reply(s, tasks);
+
+            String reply = null;
+            for (int attempt = 1; attempt <= 2 && reply == null; attempt++) {
+                try {
+                    reply = Ai.reply(s, tasks);
+                } catch (Exception aiError) {
+                    System.err.println("[Chat] AI failed (try " + attempt + "): " + aiError.getMessage());
+                    if (attempt == 1) {
+                        try { Thread.sleep(1500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                    }
+                }
+            }
+            if (reply == null) {
+                Facebook.send(psid, "Sorry, medyo busy ko karon \uD83D\uDE05 Try again in a moment, ha?", "RESPONSE", false);
+                return;
+            }
             Store.addMsg(s.id, "assistant", reply);
             Facebook.send(psid, reply, "RESPONSE", true);
         } catch (Google.ReauthException e) {
@@ -103,82 +121,30 @@ final class Chat {
         }
     }
 
-    // ---------- free mode (no AI key): friendly rule-based replies ----------
-
-    private static String pick(String... options) {
-        return options[ThreadLocalRandom.current().nextInt(options.length)];
-    }
+    // ---------- helpers ----------
 
     private static boolean has(String t, String... words) {
         for (String w : words) if (t.contains(w)) return true;
         return false;
     }
 
-    private static void simpleReply(Store.Student s, String psid, String text, List<Task> tasks) {
-        String t = text.toLowerCase().trim();
-        String first = Util.firstName(s.name);
-        String reply;
-
-        if (has(t, "turn off", "stop", "pause")) {
+    /** "turn off reminders" / "turn on reminders" commands. Returns true if handled. */
+    private static boolean reminderCommand(Store.Student s, String psid, String text) {
+        String t = text.toLowerCase();
+        if (has(t, "turn off reminder", "stop reminder", "pause reminder", "no more reminder", "disable reminder")) {
             s.remindersEnabled = false;
             Store.save();
-            reply = "Okay, reminders are off. Say \"turn on reminders\" whenever you want them back \uD83D\uDC4D";
-
-        } else if (has(t, "turn on", "resume", "start reminders", "unpause")) {
+            Facebook.send(psid, "Okay, reminders are off. Say \"turn on reminders\" whenever you want them back \uD83D\uDC4D", "RESPONSE", true);
+            return true;
+        }
+        if (has(t, "turn on reminder", "resume reminder", "start reminder", "enable reminder")) {
             s.remindersEnabled = true;
             s.snoozedUntil = 0;
             Store.save();
-            reply = "Reminders are back on! I've got you \uD83D\uDCAA";
-
-        } else if (has(t, "thank", "salamat", "thx") || t.equals("ty") || t.equals("tysm")) {
-            reply = pick("You're welcome, " + first + "! \uD83D\uDE0A",
-                    "Anytime! Good luck with your tasks \uD83D\uDCAA",
-                    "No problem! I'm here if you need me \uD83D\uDE0A",
-                    "Walang anuman, " + first + "! \uD83D\uDE0A");
-
-        } else if (t.matches("(?s)^(hi+|hello+|hey+|yo+|hola|kumusta|kamusta|musta|good (morning|afternoon|evening)|gm)\\b.*")) {
-            reply = pick("Hey " + first + "! \uD83D\uDC4B Want me to check what's due?",
-                    "Hi " + first + "! How's school going? Ask me \"what's due?\" anytime \uD83D\uDE0A",
-                    "Hello! \uD83D\uDC4B I'm here if you want to see your tasks.");
-
-        } else if (has(t, "how are you", "how r u", "kumusta ka", "musta ka")) {
-            reply = pick("I'm good, thanks for asking! \uD83D\uDE0A How about you? Need anything for school?",
-                    "Doing great! Ready to help you stay on top of your tasks \uD83D\uDCAA");
-
-        } else if (has(t, "bye", "good night", "goodnight", "see you", "ingat")) {
-            reply = pick("Bye " + first + "! Take care \uD83D\uDC4B",
-                    "Goodnight! Rest well \uD83C\uDF19",
-                    "See you! I'll remind you if something's coming up \uD83D\uDE0A");
-
-        } else if (t.matches("^(ok+|okay+|k|sige|sure|got it|noted|alright|cool|nice|good)[.! ]*$")) {
-            reply = pick("Sige! \uD83D\uDC4D", "Got it \uD83D\uDE0A", "Awesome! \uD83D\uDC4D");
-
-        } else if (has(t, "who are you", "what can you do", "help", "commands")) {
-            reply = "I'm " + Config.BOT_NAME + ", your study buddy \uD83D\uDCDA I check your Google Classroom and remind you "
-                    + "before work is due. Ask me \"what's due?\", or say \"turn off reminders\" / \"turn on reminders\".";
-
-        } else if (has(t, "due", "task", "pending", "assignment", "homework", "deadline", "activity",
-                "todo", "to do", "gawain", "buluhaton", "ipasa", "submit")) {
-            if (tasks.isEmpty()) {
-                reply = "You're all caught up in Google Classroom, " + first + "! \uD83C\uDF89";
-            } else {
-                StringBuilder sb = new StringBuilder("Here's what's still due, " + first + ":\n");
-                int n = 0;
-                for (Task k : tasks) {
-                    if (++n > 8) break;
-                    String line = Util.taskLine(k);
-                    if (line.startsWith("- ")) line = line.substring(2);
-                    sb.append("\u2022 ").append(line).append('\n');
-                }
-                if (tasks.size() > 8) sb.append("+ ").append(tasks.size() - 8).append(" more");
-                reply = sb.toString().trim();
-            }
-
-        } else {
-            reply = pick("I'm still learning to chat \uD83D\uDE05 but I can show you what's due. Just ask \"what's due?\"",
-                    "Hmm, I didn't catch that \uD83D\uDE05 Try asking \"what's due?\" or say \"help\".");
+            Facebook.send(psid, "Reminders are back on! I've got you \uD83D\uDCAA", "RESPONSE", true);
+            return true;
         }
-        Facebook.send(psid, reply, "RESPONSE", true);
+        return false;
     }
 
     /** Links this Messenger chat to the student and greets them. */
