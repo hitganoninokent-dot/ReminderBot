@@ -59,7 +59,7 @@ final class Chat {
         if ("SNOOZE_3H".equals(payload)) {
             s.snoozedUntil = System.currentTimeMillis() + 3 * 3600_000L;
             Store.save();
-            Facebook.send(psid, "Okay, I'll remind you again in 3 hours ⏰", "RESPONSE", true);
+            Facebook.send(psid, "Okay, I'll remind you again in 3 hours \u23F0", "RESPONSE", true);
             return;
         }
         if ("STOP".equals(payload)) {

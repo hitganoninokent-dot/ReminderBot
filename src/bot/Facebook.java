@@ -12,7 +12,7 @@ final class Facebook {
 
     static final List<Object> QUICK = List.of(
             qr("What's due? \uD83D\uDCDA", "WHATS_DUE"),
-            qr("Remind me later ⏰", "SNOOZE_3H"),
+            qr("Remind me later \u23F0", "SNOOZE_3H"),
             qr("Stop reminders \uD83D\uDED1", "STOP"));
 
     static String loginUrl(String state) {

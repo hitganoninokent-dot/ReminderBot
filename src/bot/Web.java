@@ -64,10 +64,10 @@ final class Web {
         String n = f.getFileName().toString().toLowerCase();
         String type = n.endsWith(".html") ? "text/html; charset=utf-8"
                 : n.endsWith(".css") ? "text/css; charset=utf-8"
-                  : n.endsWith(".js") ? "application/javascript; charset=utf-8"
-                    : n.endsWith(".png") ? "image/png"
-                      : n.endsWith(".svg") ? "image/svg+xml"
-                        : n.endsWith(".ico") ? "image/x-icon" : "application/octet-stream";
+                : n.endsWith(".js") ? "application/javascript; charset=utf-8"
+                : n.endsWith(".png") ? "image/png"
+                : n.endsWith(".svg") ? "image/svg+xml"
+                : n.endsWith(".ico") ? "image/x-icon" : "application/octet-stream";
         send(x, 200, type, Files.readAllBytes(f));
     }
 }

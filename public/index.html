@@ -38,11 +38,11 @@
     </section>
 
     <section class="how">
-      <h2>Set up takes about a minute</h2>
+      <h2 data-reveal>Set up takes about a minute</h2>
       <div class="steps">
-        <div class="step"><h3>Sign in with Google</h3><p>So Remi can see which Classroom tasks are still waiting for you.</p></div>
-        <div class="step"><h3>Connect Facebook</h3><p>Confirms your Facebook account for Messenger.</p></div>
-        <div class="step"><h3>Tap Get Started</h3><p>Remi says hi in Messenger and starts reminding you before deadlines.</p></div>
+        <div class="step" data-reveal><h3>Sign in with Google</h3><p>So Remi can see which Classroom tasks are still waiting for you.</p></div>
+        <div class="step" data-reveal><h3>Connect Facebook</h3><p>Confirms your Facebook account for Messenger.</p></div>
+        <div class="step" data-reveal><h3>Tap Get Started</h3><p>Remi says hi in Messenger and starts reminding you before deadlines.</p></div>
       </div>
     </section>
   </main>
@@ -51,6 +51,10 @@
 </div>
 <script>
   fetch('/api/me').then(r => r.ok && (location.href = '/dashboard.html')).catch(() => {});
+  const io = new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+  }), { threshold: 0.15 });
+  document.querySelectorAll('[data-reveal]').forEach((el) => io.observe(el));
 </script>
 </body>
 </html>
