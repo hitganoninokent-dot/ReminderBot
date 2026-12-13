@@ -56,7 +56,7 @@ final class Ai {
         messages.add(Util.map("role", "system", "content", system));
         messages.addAll(history);
         Map<String, Object> body = Util.map("model", Config.LLM_MODEL, "messages", messages,
-                "max_tokens", 400, "temperature", 0.8);
+                "max_tokens", 800, "temperature", 0.8);
         String base = Config.LLM_BASE_URL.replaceAll("/+$", "");
         Http.Resp r = Http.postJson(base + "/chat/completions", Json.stringify(body),
                 "Authorization", "Bearer " + Config.LLM_API_KEY,
