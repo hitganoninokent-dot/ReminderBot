@@ -73,8 +73,16 @@ final class Facebook {
         } catch (Exception ignored) { }
     }
 
-    /** Sets the Get Started button + greeting. Runs at startup. */
+    /** Subscribes the Page to webhook events, then sets the Get Started button + greeting. Runs at startup. */
     static void setupProfile() {
+        try {
+            Http.Resp sub = Http.postJson(Config.GRAPH + "/me/subscribed_apps"
+                    + "?subscribed_fields=" + Util.urlEnc("messages,messaging_postbacks,messaging_referrals")
+                    + "&access_token=" + Util.urlEnc(Config.PAGE_ACCESS_TOKEN), "{}");
+            System.out.println("[Setup] Page subscription: " + sub.status() + " " + sub.body());
+        } catch (Exception e) {
+            System.err.println("[Setup] Page subscription failed: " + e.getMessage());
+        }
         try {
             Http.Resp r = post("/me/messenger_profile", Util.map(
                     "get_started", Util.map("payload", "GET_STARTED"),

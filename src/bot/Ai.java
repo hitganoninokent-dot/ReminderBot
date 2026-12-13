@@ -99,6 +99,7 @@ final class Ai {
 
     /** One-off message (welcome / reminder). Falls back to plain text if the AI is down. */
     static String write(Store.Student s, List<Task> tasks, String instruction, String fallback) {
+        if (Config.ANTHROPIC_API_KEY.isBlank()) return fallback;     // no AI key: plain text
         try {
             List<Object> messages = new ArrayList<>();
             messages.add(Util.map("role", "user", "content", instruction));

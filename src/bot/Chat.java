@@ -78,6 +78,10 @@ final class Chat {
         Facebook.typing(psid);
         try {
             List<Task> tasks = Google.pending(s);
+            if (Config.ANTHROPIC_API_KEY.isBlank()) {          // no AI key: plain replies
+                simpleReply(s, psid, text, tasks);
+                return;
+            }
             Store.addMsg(s.id, "user", text);
             String reply = Ai.reply(s, tasks);
             Store.addMsg(s.id, "assistant", reply);
@@ -89,6 +93,33 @@ final class Chat {
             System.err.println("[Chat] " + e.getMessage());
             Facebook.send(psid, "Sorry, I had a hiccup. Please try again in a moment \uD83D\uDE4F", "RESPONSE", false);
         }
+    }
+
+    /** Free mode: no AI, just the task list and simple reminder commands. */
+    private static void simpleReply(Store.Student s, String psid, String text, List<Task> tasks) {
+        String t = text.toLowerCase();
+        String reply;
+        if (t.contains("turn off") || t.contains("stop") || t.contains("pause")) {
+            s.remindersEnabled = false;
+            Store.save();
+            reply = "Reminders are off. Say \"turn on reminders\" anytime to resume.";
+        } else if (t.contains("turn on") || t.contains("resume") || t.contains("start reminders")) {
+            s.remindersEnabled = true;
+            s.snoozedUntil = 0;
+            Store.save();
+            reply = "Reminders are on again \uD83D\uDE0A";
+        } else if (tasks.isEmpty()) {
+            reply = "You're all caught up in Google Classroom \uD83C\uDF89";
+        } else {
+            StringBuilder sb = new StringBuilder("Here's what's still due:\n");
+            int n = 0;
+            for (Task k : tasks) {
+                if (++n > 8) break;
+                sb.append("\u2022 ").append(Util.taskLine(k)).append('\n');
+            }
+            reply = sb.toString().trim();
+        }
+        Facebook.send(psid, reply, "RESPONSE", true);
     }
 
     /** Links this Messenger chat to the student and greets them. */
