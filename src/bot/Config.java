@@ -19,6 +19,7 @@ final class Config {
 
     static final String FB_APP_ID = env("FB_APP_ID", "");
     static final String FB_APP_SECRET = env("FB_APP_SECRET", "");
+    static final String FB_CONFIG_ID = env("FB_CONFIG_ID", "");
     static final String FB_PAGE = env("FB_PAGE", "");              // Page username or Page ID for m.me link
     static final String PAGE_ACCESS_TOKEN = env("PAGE_ACCESS_TOKEN", "");
     static final String VERIFY_TOKEN = env("VERIFY_TOKEN", "reminderbot_verify");

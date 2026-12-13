@@ -19,10 +19,19 @@ final class Facebook {
     // ---------- login ----------
 
     static String loginUrl(String state) {
-        return "https://www.facebook.com/v21.0/dialog/oauth"
+        String base = "https://www.facebook.com/v21.0/dialog/oauth"
                 + "?client_id=" + Util.urlEnc(Config.FB_APP_ID)
                 + "&redirect_uri=" + Util.urlEnc(Config.BASE_URL + "/auth/facebook/callback")
-                + "&scope=public_profile&state=" + Util.urlEnc(state);
+                + "&state=" + Util.urlEnc(state);
+        if (!Config.FB_CONFIG_ID.isBlank()) {
+            // Facebook Login for Business: uses a Configuration ID instead of scope
+            return base
+                    + "&config_id=" + Util.urlEnc(Config.FB_CONFIG_ID)
+                    + "&response_type=code"
+                    + "&override_default_response_type=true";
+        }
+        // Regular Facebook Login
+        return base + "&scope=public_profile";
     }
 
     static String exchangeCode(String code) {
