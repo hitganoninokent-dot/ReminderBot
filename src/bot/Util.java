@@ -17,6 +17,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 final class Util {
     private Util() {}
@@ -25,6 +26,24 @@ final class Util {
     private static final DateTimeFormatter F =
             DateTimeFormatter.ofPattern("EEE, MMM d, h:mm a", Locale.ENGLISH).withZone(MANILA);
     private static final SecureRandom RNG = new SecureRandom();
+
+    private static final Pattern BISAYA = Pattern.compile(
+            "\\b(unsa|ngano|nganong|kanus-a|pila|wala|gyud|kaayo|salamat|sige|maayo|dili|nako|nimo|"
+            + "tika|akoa|iyang|atong|kanang|kini|kana|diri|didto|unya|karon|bisan|buhaton|unsaon|"
+            + "naa|ug|og|kay|gani|daw|grabe|kapoy|lingaw|adto|balik|gawas|pahibalo|ka)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    static boolean bisaya(String text) {
+        return text != null && BISAYA.matcher(text).find();
+    }
+
+    static boolean bisaya(Store.Student s) {
+        if (s == null) return false;
+        for (String[] m : Store.history(s.id, 12)) {
+            if ("user".equals(m[0]) && bisaya(m[1])) return true;
+        }
+        return false;
+    }
 
     static String rand(int bytes) {
         byte[] b = new byte[bytes];

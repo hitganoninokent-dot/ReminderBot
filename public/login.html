@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<script>try{var t=localStorage.getItem('remi-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body>
 <div class="wrap">
@@ -18,7 +19,12 @@
       </span>
       <span class="logo-word">Remi<span class="logo-tag">Bot</span></span>
     </a>
-    <a class="btn small" href="/signup.html">Sign up</a>
+    <div class="top-right">
+      <button class="btn small theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
+        <span class="ico-moon" aria-hidden="true">☾</span><span class="ico-sun" aria-hidden="true">☀</span>
+      </button>
+      <a class="btn small" href="/signup.html">Sign up</a>
+    </div>
   </header>
 
   <main class="auth">
@@ -41,6 +47,13 @@
   <footer>© RemiBot · <a href="/privacy.html">Privacy policy</a></footer>
 </div>
 <script>
+  document.querySelectorAll('[data-theme-toggle]').forEach((b) => b.addEventListener('click', () => {
+    const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const cur = document.documentElement.getAttribute('data-theme') || (sysDark ? 'dark' : 'light');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('remi-theme', next); } catch (e) {}
+  }));
   const e = new URLSearchParams(location.search).get('error');
   if (e) {
     const el = document.getElementById('err');
