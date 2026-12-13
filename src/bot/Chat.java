@@ -28,14 +28,21 @@ final class Chat {
         // 1) Linking: website button -> m.me/PAGE?ref=TOKEN -> Get Started
         String ref = Json.str(Json.asObject(postback.get("referral")), "ref");
         if (ref == null) ref = Json.str(Json.asObject(ev.get("referral")), "ref");
+        System.out.println("[Chat] event=" + ev.keySet() + " ref=" + (ref != null ? "yes" : "no"));
         if (ref != null) {
             Store.Student s = Store.byLink(ref);
             if (s != null) {
-                Store.linkPsid(s, psid);
-                Facebook.typing(psid);
-                if (!s.welcomed) welcome(s);
-                else Facebook.send(psid, "Welcome back, " + Util.firstName(s.name)
-                        + "! Ask me \"what's due?\" anytime \uD83D\uDE0A", "RESPONSE", true);
+                connect(s, psid);
+                return;
+            }
+        }
+
+        // 1b) Backup linking: the student types the code shown on the dashboard
+        String typed = Json.str(msg, "text");
+        if (typed != null && Store.byPsid(psid) == null) {
+            Store.Student s = Store.byLink(typed.trim().replaceFirst("(?i)^link\\s+", ""));
+            if (s != null) {
+                connect(s, psid);
                 return;
             }
         }
@@ -43,7 +50,7 @@ final class Chat {
         Store.Student s = Store.byPsid(psid);
         if (s == null) {
             Facebook.send(psid, "Hi! I don't know you yet. Please sign in at " + Config.BASE_URL
-                    + " and tap \"Open Messenger\" so I can connect your Google Classroom \uD83D\uDE42", "RESPONSE", false);
+                    + ", then either tap \"Open Messenger\" or send me the link code shown on your dashboard \uD83D\uDE42", "RESPONSE", false);
             return;
         }
 
@@ -82,6 +89,15 @@ final class Chat {
             System.err.println("[Chat] " + e.getMessage());
             Facebook.send(psid, "Sorry, I had a hiccup. Please try again in a moment \uD83D\uDE4F", "RESPONSE", false);
         }
+    }
+
+    /** Links this Messenger chat to the student and greets them. */
+    private static void connect(Store.Student s, String psid) {
+        Store.linkPsid(s, psid);
+        Facebook.typing(psid);
+        if (!s.welcomed) welcome(s);
+        else Facebook.send(psid, "Welcome back, " + Util.firstName(s.name)
+                + "! Ask me \"what's due?\" anytime \uD83D\uDE0A", "RESPONSE", true);
     }
 
     static void welcome(Store.Student s) {

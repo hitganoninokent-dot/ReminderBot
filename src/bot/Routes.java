@@ -84,7 +84,8 @@ final class Routes {
         Web.json(x, 200, Util.map("name", s.name, "email", s.email,
                 "facebookConnected", s.fbId != null, "facebookName", s.fbName,
                 "messengerLinked", s.psid != null, "remindersEnabled", s.remindersEnabled,
-                "needsRelogin", s.needsRelogin, "botName", Config.BOT_NAME));
+                "needsRelogin", s.needsRelogin, "botName", Config.BOT_NAME,
+                "linkCode", s.linkToken));
     }
 
     static void tasks(HttpExchange x) throws IOException {
