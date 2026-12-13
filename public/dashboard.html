@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your dashboard – RemiBot</title>
+  <title>Dashboard – RemiBot</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -18,19 +18,43 @@
       </span>
       <span class="logo-word">Remi<span class="logo-tag">Bot</span></span>
     </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#tasks">Tasks</a>
+      <a href="#connect">Connect</a>
+      <a href="#features">Features</a>
+    </nav>
     <button class="btn small" id="logout" type="button">Sign out</button>
   </header>
 
   <main class="dash">
     <div id="err" class="err" hidden></div>
 
-    <div class="dash-head">
-      <h1 id="hello">Hi!</h1>
-      <p class="sub" id="sub">Finish the steps below so Remi can start reminding you.</p>
-    </div>
+    <section class="dash-hero">
+      <div class="hero-copy">
+        <span class="kicker">Student dashboard</span>
+        <h1 id="hello">Hi!</h1>
+        <p class="hero-line" id="sub">Finish the steps below so Remi can start reminding you.</p>
+        <div class="hero-actions">
+          <a class="btn primary big" id="heroChat" href="/go/messenger" aria-disabled="true">Open chat</a>
+          <a class="btn big" href="#tasks">What's due?</a>
+        </div>
+      </div>
+      <aside class="hero-poster">
+        <div class="poster-num" id="posterNum">…</div>
+        <div class="poster-label">still to turn in</div>
+        <div class="poster-note" id="posterNote">Checking Google Classroom…</div>
+      </aside>
+    </section>
 
-    <section class="panel">
+    <div class="sec-head" id="tasks">
+      <h2>Still to turn in</h2>
+      <span class="count" id="count" hidden>0</span>
+    </div>
+    <div class="task-row" id="taskList"><p class="empty">Checking Google Classroom…</p></div>
+
+    <section class="panel" id="connect">
       <div class="panel-head"><h2>Connect Remi</h2></div>
+      <p class="panel-sub">Chat with Remi in Messenger — one of the things Remi does.</p>
       <ul class="checklist">
         <li>
           <span class="tick done">✓</span>
@@ -59,12 +83,15 @@
       </ul>
     </section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h2>Still to turn in</h2>
-        <span class="count" id="count" hidden>0</span>
+    <section id="features">
+      <div class="sec-head"><h2>Features</h2></div>
+      <div class="feat-grid">
+        <div class="feat">1</div>
+        <div class="feat">2</div>
+        <div class="feat">3</div>
+        <div class="feat">4</div>
+        <div class="feat">5</div>
       </div>
-      <div id="tasks"><p class="empty">Checking Google Classroom…</p></div>
     </section>
   </main>
 </div>
@@ -95,12 +122,16 @@
         $('codebox').hidden = false;
       }
       $('mbtn').removeAttribute('aria-disabled');
+      $('heroChat').removeAttribute('aria-disabled');
+      $('mbtn').textContent = 'Open Messenger';
+      $('heroChat').textContent = 'Open Messenger';
       $('mtext').textContent = me.messengerLinked
               ? 'Linked! Remi is chatting with you in Messenger.'
               : 'Opens Messenger. Tap Get Started and Remi will say hi.';
       if (me.messengerLinked) {
         $('t3').textContent = '✓'; $('t3').classList.add('done');
         $('mbtn').textContent = 'Open chat';
+        $('heroChat').textContent = 'Open chat';
         $('sub').textContent = 'All set. Remi will remind you before your deadlines.';
       }
     }
@@ -117,27 +148,36 @@
   }
 
   async function loadTasks() {
-    const box = $('tasks');
+    const box = $('taskList');
     try {
       const r = await fetch('/api/tasks');
       if (!r.ok) throw new Error();
       const tasks = await r.json();
-      if (!tasks.length) {
-        $('count').hidden = true;
+      const n = tasks.length;
+      $('count').textContent = n + ' left';
+      $('count').hidden = n === 0;
+      $('posterNum').textContent = n;
+      if (!n) {
         box.innerHTML = '<p class="empty">You\'re all caught up. Nothing left to turn in. 🎉</p>';
+        $('posterNote').textContent = 'Nothing left. Nice work!';
         return;
       }
-      $('count').textContent = tasks.length + ' left';
-      $('count').hidden = false;
-      box.innerHTML = tasks.map((t) => {
+      const next = tasks.find((t) => t.due) || tasks[0];
+      $('posterNote').textContent = 'Next: ' + next.title;
+      box.innerHTML = tasks.map((t, i) => {
         const late = t.due && new Date(t.due) < new Date();
-        return `<div class="task">
+        const due = t.dueText
+                ? `<span class="tdue ${late ? 'late' : ''}">${late ? 'Overdue · ' : 'Due '}${esc(t.dueText)}</span>`
+                : '<span class="tdue none">No due date</span>';
+        return `<article class="tcard" style="animation-delay:${Math.min(i * 0.05, 0.4).toFixed(2)}s">
         <a href="${esc(t.link || '#')}" target="_blank" rel="noopener">${esc(t.title)}</a>
-        <div class="meta ${late ? 'late' : ''}">${esc(t.course)} · ${t.dueText ? (late ? 'Overdue, was ' : 'Due ') + esc(t.dueText) : 'No due date'}</div>
-      </div>`;
+        <div class="tmeta"><span class="tcourse">${esc(t.course || '')}</span>${due}</div>
+      </article>`;
       }).join('');
     } catch {
       $('count').hidden = true;
+      $('posterNum').textContent = '–';
+      $('posterNote').textContent = 'Couldn\'t load your tasks.';
       box.innerHTML = '<p class="empty">Couldn\'t load your tasks. Sign out and sign in with Google again.</p>';
     }
   }
