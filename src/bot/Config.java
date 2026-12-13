@@ -76,7 +76,7 @@ final class Config {
     static final String GOOGLE_REDIRECT = envAny(BASE_URL + "/auth/google/callback", "GOOGLE_REDIRECT_URI");
 
     /** Only Google accounts on this school domain may sign in. */
-    static final String ALLOWED_DOMAIN = env("ALLOWED_DOMAIN", "smstagum.edu.ph").toLowerCase().replaceAll("^@", "");
+    static final String ALLOWED_DOMAIN = env("ALLOWED_DOMAIN", "smctagum.edu.ph").toLowerCase().replaceAll("^@", "");
 
     static final String FB_APP_ID = envAny("", "FB_APP_ID", "FACEBOOK_APP_ID");
     static final String FB_APP_SECRET = envAny("", "FB_APP_SECRET", "FACEBOOK_APP_SECRET");
