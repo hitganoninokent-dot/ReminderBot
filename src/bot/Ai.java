@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** The "talker": Claude writes friendly replies. Classroom (not the AI) decides what is pending. */
+/** The "talker". Priority: free OpenAI-style provider (Groq etc.) > Gemini > Claude. Classroom decides what is pending. */
 final class Ai {
     private Ai() {}
 
@@ -19,22 +19,98 @@ final class Ai {
         ]
         """));
 
+    private static boolean useLlm() { return !Config.LLM_API_KEY.isBlank(); }
+    private static boolean useGemini() { return !useLlm() && !Config.GEMINI_API_KEY.isBlank(); }
+
+    /** True if any AI key is configured. */
+    static boolean enabled() {
+        return useLlm() || !Config.GEMINI_API_KEY.isBlank() || !Config.ANTHROPIC_API_KEY.isBlank();
+    }
+
     static String system(Store.Student s, List<Task> tasks) {
         StringBuilder list = new StringBuilder();
         for (Task t : tasks) list.append(Util.taskLine(t)).append('\n');
         if (tasks.isEmpty()) list.append("(none - the student is all caught up!)");
+        boolean noTools = useLlm() || useGemini();
         return "You are " + Config.BOT_NAME + ", a friendly study buddy chatting with a student named "
                 + Util.firstName(s.name) + " on Facebook Messenger.\n"
-                + "Talk like a caring classmate, not a robot: casual, warm, short (1-3 sentences). "
-                + "Match the student's language (English, Tagalog, Bisaya, or Taglish). Plain text only, no markdown. Light emoji is fine.\n"
+                + "Chat like a real person and a caring classmate: casual, warm, natural, short (1-3 sentences). "
+                + "Reply to what the student actually said. Thanks, greetings, jokes, feelings and small talk get a normal friendly reply. "
+                + "Match the student's language (English, Tagalog, Bisaya, or Taglish). Plain text only, no markdown, no bullet lists unless listing tasks. Light emoji is fine.\n"
                 + "Current time (Manila): " + Util.nowManila() + ".\n"
                 + "Pending Google Classroom tasks (already filtered; the student has NOT turned these in):\n" + list + "\n"
                 + "Rules:\n"
+                + "- Do NOT bring up tasks or deadlines unless the student asks about school, work, or deadlines, or it truly fits the conversation.\n"
                 + "- ONLY mention tasks from the list above. Never invent tasks or due dates. Anything not listed is done or not required.\n"
                 + "- If asked what's due, list the most urgent first, briefly.\n"
-                + "- If the student asks to stop, pause or snooze reminders, or to turn them back on, use the tools.\n"
-                + "- If asked about something unrelated to school, chat briefly but kindly steer back to their tasks.";
+                + (noTools
+                ? "- You cannot change reminder settings yourself. If asked, tell the student to type \"turn off reminders\" or \"turn on reminders\".\n"
+                : "- If the student asks to stop, pause or snooze reminders, or to turn them back on, use the tools.\n")
+                + "- Be kind and supportive. If the student seems stressed, encourage them.";
     }
+
+    // ---------------- Free OpenAI-style provider (Groq, Cerebras, OpenRouter, Mistral...) ----------------
+
+    private static String llm(String system, List<Object> history) {
+        List<Object> messages = new ArrayList<>();
+        messages.add(Util.map("role", "system", "content", system));
+        messages.addAll(history);
+        Map<String, Object> body = Util.map("model", Config.LLM_MODEL, "messages", messages,
+                "max_tokens", 400, "temperature", 0.8);
+        String base = Config.LLM_BASE_URL.replaceAll("/+$", "");
+        Http.Resp r = Http.postJson(base + "/chat/completions", Json.stringify(body),
+                "Authorization", "Bearer " + Config.LLM_API_KEY,
+                "User-Agent", "study-buddy-bot/1.0");
+        if (!r.ok()) throw new IllegalStateException("LLM " + r.status() + ": " + r.body());
+        for (Object c : Json.asList(r.json().get("choices"))) {
+            Map<String, Object> msg = Json.asObject(Json.asObject(c).get("message"));
+            String t = Json.str(msg, "content");
+            return t == null ? "" : t.trim();
+        }
+        return "";
+    }
+
+    private static String llmReply(Store.Student s, List<Task> tasks) {
+        List<Object> history = new ArrayList<>();
+        for (String[] m : Store.history(s.id, 16)) history.add(Util.map("role", m[0], "content", m[1]));
+        String t = llm(system(s, tasks), history);
+        return t.isBlank() ? "Okay!" : t;
+    }
+
+    // ---------------- Gemini (optional) ----------------
+
+    private static String gemini(String system, List<Object> contents) {
+        Map<String, Object> body = Util.map(
+                "system_instruction", Util.map("parts", List.of(Util.map("text", system))),
+                "contents", contents,
+                "generationConfig", Util.map("maxOutputTokens", 400, "temperature", 0.8));
+        Http.Resp r = Http.postJson("https://generativelanguage.googleapis.com/v1beta/models/"
+                        + Config.GEMINI_MODEL + ":generateContent",
+                Json.stringify(body), "x-goog-api-key", Config.GEMINI_API_KEY);
+        if (!r.ok()) throw new IllegalStateException("Gemini " + r.status() + ": " + r.body());
+        StringBuilder sb = new StringBuilder();
+        for (Object c : Json.asList(r.json().get("candidates"))) {
+            Map<String, Object> content = Json.asObject(Json.asObject(c).get("content"));
+            for (Object p : Json.asList(content.get("parts"))) {
+                String t = Json.str(Json.asObject(p), "text");
+                if (t != null) sb.append(t);
+            }
+            break;
+        }
+        return sb.toString().trim();
+    }
+
+    private static String geminiReply(Store.Student s, List<Task> tasks) {
+        List<Object> contents = new ArrayList<>();
+        for (String[] m : Store.history(s.id, 16)) {
+            contents.add(Util.map("role", m[0].equals("assistant") ? "model" : "user",
+                    "parts", List.of(Util.map("text", m[1]))));
+        }
+        String t = gemini(system(s, tasks), contents);
+        return t.isBlank() ? "Okay!" : t;
+    }
+
+    // ---------------- Claude (optional, paid) ----------------
 
     private static Map<String, Object> call(String system, List<Object> messages, boolean withTools) {
         Map<String, Object> body = Util.map("model", Config.AI_MODEL, "max_tokens", 500,
@@ -72,8 +148,10 @@ final class Ai {
         return "Unknown tool.";
     }
 
-    /** Normal chat reply, with memory and tools. The student's new message must already be saved. */
+    /** Normal chat reply, with memory. The student's new message must already be saved. */
     static String reply(Store.Student s, List<Task> tasks) {
+        if (useLlm()) return llmReply(s, tasks);
+        if (useGemini()) return geminiReply(s, tasks);
         String system = system(s, tasks);
         List<Object> messages = new ArrayList<>();
         for (String[] m : Store.history(s.id, 16)) messages.add(Util.map("role", m[0], "content", m[1]));
@@ -97,13 +175,22 @@ final class Ai {
         return "Okay!";
     }
 
-    /** One-off message (welcome / reminder). Falls back to plain text if the AI is down. */
+    /** One-off message (welcome / reminder). Falls back to plain text if no AI is set or it fails. */
     static String write(Store.Student s, List<Task> tasks, String instruction, String fallback) {
-        if (Config.ANTHROPIC_API_KEY.isBlank()) return fallback;     // no AI key: plain text
+        if (!enabled()) return fallback;
         try {
-            List<Object> messages = new ArrayList<>();
-            messages.add(Util.map("role", "user", "content", instruction));
-            String t = textOf(call(system(s, tasks), messages, false));
+            String t;
+            if (useLlm()) {
+                t = llm(system(s, tasks), List.of(Util.map("role", "user", "content", instruction)));
+            } else if (useGemini()) {
+                List<Object> contents = List.of(Util.map("role", "user",
+                        "parts", List.of(Util.map("text", instruction))));
+                t = gemini(system(s, tasks), contents);
+            } else {
+                List<Object> messages = new ArrayList<>();
+                messages.add(Util.map("role", "user", "content", instruction));
+                t = textOf(call(system(s, tasks), messages, false));
+            }
             return t.isBlank() ? fallback : t;
         } catch (Exception e) {
             System.err.println("[AI] " + e.getMessage());

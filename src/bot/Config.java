@@ -16,6 +16,9 @@ final class Config {
 
     static final String GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", "");
     static final String GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", "");
+    static final String LLM_API_KEY = env("LLM_API_KEY", "");
+    static final String LLM_BASE_URL = env("LLM_BASE_URL", "https://api.groq.com/openai/v1");
+    static final String LLM_MODEL = env("LLM_MODEL", "llama-3.3-70b-versatile");
 
     static final String FB_APP_ID = env("FB_APP_ID", "");
     static final String FB_APP_SECRET = env("FB_APP_SECRET", "");
