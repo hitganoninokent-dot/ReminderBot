@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReminderBot – Never miss a Classroom deadline</title>
+<meta name="description" content="A friendly Messenger study buddy that reminds you about your Google Classroom tasks.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">Reminder<span>Bot</span></div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <div id="err" class="err" hidden></div>
+        <h1>Your assignments, <mark>remembered</mark> for you.</h1>
+        <p class="lead">Meet Remi, a study buddy on Messenger. It checks your Google Classroom, skips what you've already turned in, and nudges you before the rest is due.</p>
+        <a class="btn primary" href="/auth/google">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#fff" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/></svg>
+          Sign in with Google
+        </a>
+        <p class="fine">We only read your course list, your assignments, and whether you've submitted them. We never post, edit, or submit anything for you.</p>
+      </div>
+
+      <div class="phone" role="img" aria-label="Example Messenger conversation with the Remi bot">
+        <div class="bar"><div class="avatar">R</div> Remi</div>
+        <div class="bubble bot">Hi Maria! 👋 You have 2 tasks left. The Math quiz is due tomorrow at 8 PM.</div>
+        <div class="bubble me">ok thanks, what about English?</div>
+        <div class="bubble bot">Your English essay is due Friday, so you've got time. Want me to remind you Thursday night?</div>
+        <div class="chips"><span class="chip">What's due? 📚</span><span class="chip">Remind me later ⏰</span></div>
+        <div class="bubble bot typing-dots" aria-hidden="true" style="margin-top:12px"><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="how">
+      <h2>Set up takes about a minute</h2>
+      <div class="steps">
+        <div class="step"><h3>Sign in with Google</h3><p>So Remi can see which Classroom tasks are still waiting for you.</p></div>
+        <div class="step"><h3>Connect Facebook</h3><p>Confirms your Facebook account for Messenger.</p></div>
+        <div class="step"><h3>Tap Get Started</h3><p>Remi says hi in Messenger and starts reminding you before deadlines.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>© ReminderBot · <a href="/privacy.html">Privacy policy</a></footer>
+</div>
+<script>
+  const e = new URLSearchParams(location.search).get('error');
+  if (e) {
+    const el = document.getElementById('err');
+    el.textContent = 'Google sign-in did not finish. Please try again.';
+    el.hidden = false;
+  }
+  fetch('/api/me').then(r => r.ok && (location.href = '/dashboard.html')).catch(() => {});
+</script>
+</body>
+</html>
