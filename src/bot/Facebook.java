@@ -18,7 +18,7 @@ final class Facebook {
     static String loginUrl(String state) {
         String base = "https://www.facebook.com/v21.0/dialog/oauth"
                 + "?client_id=" + Util.urlEnc(Config.FB_APP_ID)
-                + "&redirect_uri=" + Util.urlEnc(Config.BASE_URL + "/auth/facebook/callback")
+                + "&redirect_uri=" + Util.urlEnc(Config.FB_REDIRECT)
                 + "&state=" + Util.urlEnc(state);
         if (!Config.FB_CONFIG_ID.isBlank()) {
             return base
@@ -33,7 +33,7 @@ final class Facebook {
         Http.Resp r = Http.get(Config.GRAPH + "/oauth/access_token"
                 + "?client_id=" + Util.urlEnc(Config.FB_APP_ID)
                 + "&client_secret=" + Util.urlEnc(Config.FB_APP_SECRET)
-                + "&redirect_uri=" + Util.urlEnc(Config.BASE_URL + "/auth/facebook/callback")
+                + "&redirect_uri=" + Util.urlEnc(Config.FB_REDIRECT)
                 + "&code=" + Util.urlEnc(code));
         String token = Json.str(r.json(), "access_token");
         if (!r.ok() || token == null) throw new IllegalStateException("Facebook token error: " + r.body());

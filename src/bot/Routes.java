@@ -12,6 +12,8 @@ final class Routes {
     private Routes() {}
 
     static void googleLogin(HttpExchange x) throws IOException {
+        // starting a login always drops any previous RemiBot session first
+        Web.setCookie(x, "rb", "", 0);
         String state = Util.rand(16);
         Web.setCookie(x, "gs", state, 600);
         Web.redirect(x, Google.authUrl(state));
@@ -21,19 +23,25 @@ final class Routes {
         try {
             String code = q.get("code"), state = q.get("state");
             if (code == null || !Util.safeEquals(state, Web.cookie(x, "gs"))) {
-                Web.redirect(x, "/?error=google");
+                Web.redirect(x, "/login.html?error=google");
                 return;
             }
             Map<String, Object> tok = Google.exchange(code);
             String refresh = Json.str(tok, "refresh_token");
-            Map<String, Object> me = Google.userInfo(Json.str(tok, "access_token"));
+            String access = Json.str(tok, "access_token");
+            Map<String, Object> me = Google.userInfo(access);
+            if (!Google.isSchoolAccount(me)) {
+                Google.revoke(access);
+                Web.redirect(x, "/login.html?error=domain");
+                return;
+            }
             Store.Student s = Store.upsertGoogle(Json.str(me, "id"), Json.str(me, "email"), Json.str(me, "name"),
                     refresh == null ? null : Util.enc(refresh));
-            Web.setCookie(x, "rb", Util.sign(s.id), 30 * 24 * 3600);
+            Web.setCookie(x, "rb", Util.sign(s.id), -1); // session cookie: gone when the browser closes
             Web.redirect(x, "/dashboard.html");
         } catch (Exception e) {
             System.err.println("[Google] " + e.getMessage());
-            Web.redirect(x, "/?error=google");
+            Web.redirect(x, "/login.html?error=google");
         }
     }
 

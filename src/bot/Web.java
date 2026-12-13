@@ -45,7 +45,7 @@ final class Web {
     }
 
     static void setCookie(HttpExchange x, String name, String value, int maxAgeSeconds) {
-        x.getResponseHeaders().add("Set-Cookie", name + "=" + value + "; Path=/; Max-Age=" + maxAgeSeconds
+        x.getResponseHeaders().add("Set-Cookie", name + "=" + value + "; Path=/" + (maxAgeSeconds >= 0 ? "; Max-Age=" + maxAgeSeconds : "")
                 + "; HttpOnly; SameSite=Lax" + (Config.SECURE ? "; Secure" : ""));
     }
 
@@ -68,6 +68,8 @@ final class Web {
                 : n.endsWith(".png") ? "image/png"
                 : n.endsWith(".svg") ? "image/svg+xml"
                 : n.endsWith(".ico") ? "image/x-icon" : "application/octet-stream";
+        // never let the browser reuse an old copy of the page or stylesheet
+        x.getResponseHeaders().set("Cache-Control", "no-store, max-age=0");
         send(x, 200, type, Files.readAllBytes(f));
     }
 }

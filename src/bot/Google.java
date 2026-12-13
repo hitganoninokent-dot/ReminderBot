@@ -27,8 +27,12 @@ final class Google {
     static String authUrl(String state) {
         return "https://accounts.google.com/o/oauth2/v2/auth"
                 + "?client_id=" + Util.urlEnc(Config.GOOGLE_CLIENT_ID)
-                + "&redirect_uri=" + Util.urlEnc(Config.BASE_URL + "/auth/google/callback")
-                + "&response_type=code&access_type=offline&prompt=consent&include_granted_scopes=true"
+                + "&redirect_uri=" + Util.urlEnc(Config.GOOGLE_REDIRECT)
+                + "&response_type=code&access_type=offline&include_granted_scopes=true"
+                // always ask for the Google password again (never reuse the signed-in account),
+                // and pre-select the school domain on Google's page
+                + "&prompt=" + Util.urlEnc("login consent")
+                + "&hd=" + Util.urlEnc(Config.ALLOWED_DOMAIN)
                 + "&scope=" + Util.urlEnc(SCOPES)
                 + "&state=" + Util.urlEnc(state);
     }
@@ -38,7 +42,7 @@ final class Google {
                 "code", code,
                 "client_id", Config.GOOGLE_CLIENT_ID,
                 "client_secret", Config.GOOGLE_CLIENT_SECRET,
-                "redirect_uri", Config.BASE_URL + "/auth/google/callback",
+                "redirect_uri", Config.GOOGLE_REDIRECT,
                 "grant_type", "authorization_code"));
         if (!r.ok()) throw new IllegalStateException("Google token error: " + r.body());
         return r.json();
@@ -48,6 +52,24 @@ final class Google {
         Http.Resp r = Http.get("https://www.googleapis.com/oauth2/v2/userinfo", "Authorization", "Bearer " + accessToken);
         if (!r.ok()) throw new IllegalStateException("Google userinfo error: " + r.body());
         return r.json();
+    }
+
+    /** The "hd" hint on Google's page is only cosmetic, so the server must check the account itself. */
+    static boolean isSchoolAccount(Map<String, Object> me) {
+        String email = Json.str(me, "email");
+        if (email == null) return false;
+        boolean verified = "true".equals(String.valueOf(me.get("verified_email")));
+        String hd = Json.str(me, "hd");
+        return verified
+                && email.toLowerCase().endsWith("@" + Config.ALLOWED_DOMAIN)
+                && (hd == null || hd.equalsIgnoreCase(Config.ALLOWED_DOMAIN));
+    }
+
+    /** Take back the permissions we were just granted by a non-school account. */
+    static void revoke(String token) {
+        try {
+            if (token != null) Http.postForm("https://oauth2.googleapis.com/revoke", Map.of("token", token));
+        } catch (Exception ignored) { }
     }
 
     private static String accessToken(Store.Student s) {

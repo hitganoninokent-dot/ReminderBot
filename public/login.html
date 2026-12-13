@@ -40,6 +40,8 @@
         Continue with Google
       </a>
 
+      <p class="domain-note">Use your school Google account <b>@smstagum.edu.ph</b>. You'll be asked to enter your email and password every time.</p>
+
       <p class="auth-foot">First time here? <a href="/signup.html">Sign up</a></p>
     </div>
   </main>
@@ -54,13 +56,15 @@
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('remi-theme', next); } catch (e) {}
   }));
-  const e = new URLSearchParams(location.search).get('error');
-  if (e) {
+  const code = new URLSearchParams(location.search).get('error');
+  if (code) {
     const el = document.getElementById('err');
-    el.textContent = 'Google sign-in did not finish. Please try again.';
+    el.textContent = code === 'domain'
+      ? 'Only school accounts ending in @smstagum.edu.ph can use RemiBot. Please choose your school email.'
+      : 'Google sign-in did not finish. Please try again.';
     el.hidden = false;
+    history.replaceState(null, '', location.pathname);
   }
-  fetch('/api/me').then(r => r.ok && (location.href = '/dashboard.html')).catch(() => {});
 </script>
 </body>
 </html>

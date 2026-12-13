@@ -22,6 +22,7 @@ public final class Main {
         System.out.println("Server running at " + Config.BASE_URL + " on port " + port
                 + " (timezone Asia/Manila, now " + Util.nowManila() + ")");
 
+        System.out.println("Serving web pages from: " + java.nio.file.Path.of("public").toAbsolutePath());
         Thread.startVirtualThread(Facebook::setupProfile);
         Reminders.start();
         Runtime.getRuntime().addShutdownHook(new Thread(Store::flushNow));

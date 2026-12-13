@@ -188,7 +188,7 @@ header.top { display: flex; justify-content: space-between; align-items: center;
 
 .phone {
   background: var(--card); border: 3px solid var(--ink); border-radius: 30px; padding: 20px;
-  box-shadow: 12px 12px 0 var(--ink); max-width: 400px; margin-left: auto;
+  box-shadow: 12px 12px 0 var(--ink); width: 100%; max-width: 400px; margin-left: auto;
   animation: rise .8s .3s cubic-bezier(.2,.8,.25,1) backwards; transition: transform .3s ease;
 }
 .phone:hover { transform: translateY(-6px) rotate(-.6deg); }
@@ -298,6 +298,14 @@ header.top.top-dash { display: grid; grid-template-columns: 1fr auto 1fr; align-
   background: var(--hi); transform: scaleX(0); transform-origin: left; transition: transform .25s ease;
 }
 .nav a:hover { color: var(--ink); }
+
+/* logo inside the glass pill */
+.nav-glass { padding: 8px 22px 8px 12px; }
+.nav-glass .logo-mark { width: 32px; height: 32px; border-radius: 11px; border-width: 2px; box-shadow: 2px 2px 0 var(--ink); }
+.nav-glass .logo-mark svg { width: 16px; height: 16px; }
+.nav-glass .logo-word { font-size: 20px; }
+.nav-glass .logo-tag { padding: 0 6px 2px; border-width: 2px; }
+
 .nav a:hover::after { transform: scaleX(1); }
 
 .dash-hero {
@@ -516,7 +524,7 @@ header.top.top-dash { display: grid; grid-template-columns: 1fr auto 1fr; align-
   .hero, .steps, .checklist { grid-template-columns: 1fr; }
   .dash-hero { grid-template-columns: 1fr; padding: 30px 24px; }
   .hero-poster { transform: none; }
-  .nav { display: none; }
+  .nav:not(.nav-glass) { display: none; }
   .phone { margin: 0; }
   .wrap { padding-left: 34px; }
   body::before { left: 18px; }
@@ -533,4 +541,197 @@ header.top.top-dash { display: grid; grid-template-columns: 1fr auto 1fr; align-
   *, *::before, *::after { animation: none !important; transition: none !important; }
   [data-reveal] { opacity: 1; transform: none; }
   .hero h1 mark { background-size: 100% 100%; }
+}
+
+/* =====================================================================
+   GLASS UI + chat mockup fix
+   (loaded last so it restyles the earlier neo-brutalist components)
+   ===================================================================== */
+
+/* --- fix: the phone mockup was shrinking to its narrowest word --- */
+.hero > * { min-width: 0; }
+.phone { width: 100%; }
+@media (max-width: 900px) { .phone { margin: 0 auto; } }
+
+/* --- ambient colour behind the glass so the blur has something to show --- */
+body {
+  background-image:
+    radial-gradient(520px 420px at 12% 8%,  color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%),
+    radial-gradient(480px 400px at 90% 22%, color-mix(in srgb, var(--accent-2) 24%, transparent), transparent 70%),
+    radial-gradient(560px 460px at 70% 92%, color-mix(in srgb, var(--hi) 22%, transparent), transparent 70%),
+    repeating-linear-gradient(to bottom, transparent 0 35px, var(--rule) 35px 36px);
+  background-attachment: fixed;
+}
+
+/* --- shared glass surface --- */
+.phone, .step, .card, .panel, .btn:not(.primary), .chip, .badge, .count,
+.checklist li, .dash-hero, .bubble {
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+.phone, .step, .card, .panel {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-shadow), var(--glass-hi);
+}
+.phone { border-radius: 30px; }
+.step:hover, .panel:hover {
+  box-shadow: var(--glass-shadow-hover), var(--glass-hi);
+}
+.step:hover { transform: translateY(-7px); }
+.panel:hover { transform: translateY(-4px); }
+.card:hover { transform: translateY(-4px); }
+.phone:hover { transform: translateY(-6px); }
+
+/* --- chat bubbles --- */
+.bubble {
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-hi);
+}
+.bubble.bot {
+  background: color-mix(in srgb, var(--ink) 8%, var(--glass-bg));
+  color: var(--ink);
+}
+.bubble.me {
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--accent) 78%, transparent),
+    color-mix(in srgb, var(--accent) 52%, transparent));
+  color: #fff;
+  border-color: color-mix(in srgb, var(--accent) 60%, white 20%);
+}
+.phone .bar { border-bottom: 1px solid var(--glass-line); }
+.avatar { border: 1px solid rgba(255, 255, 255, .5); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent); }
+.chip {
+  background: var(--glass-bg); border: 1px solid var(--glass-line);
+  color: var(--ink); box-shadow: var(--glass-hi);
+}
+.chip:hover { background: var(--hi); color: #17130e; border-color: transparent; }
+
+/* --- buttons --- */
+.btn {
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-shadow), var(--glass-hi);
+}
+.btn:not(.primary) { background: var(--glass-bg); color: var(--ink); }
+.btn:hover { transform: translateY(-2px); box-shadow: var(--glass-shadow-hover), var(--glass-hi); }
+.btn:active { transform: translateY(0); box-shadow: var(--glass-shadow), var(--glass-hi); }
+.btn.primary {
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--accent) 92%, white 8%),
+    color-mix(in srgb, var(--accent) 70%, transparent));
+  border-color: rgba(255, 255, 255, .32);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  color: #fff;
+}
+.btn.big, .btn.small { box-shadow: var(--glass-shadow), var(--glass-hi); }
+.btn.big:hover, .btn.small:hover { box-shadow: var(--glass-shadow-hover), var(--glass-hi); transform: translateY(-2px); }
+.hero-actions .btn, .hero-actions .btn:not(.primary) {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.hero-actions .btn:not(.primary) { background: rgba(255, 255, 255, .22); color: #fff; border-color: rgba(255, 255, 255, .38); }
+
+/* --- small decorations lose their heavy ink borders --- */
+.logo-mark {
+  border: 1px solid rgba(255, 255, 255, .45);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 50%, transparent), inset 0 1px 0 rgba(255, 255, 255, .4);
+}
+.nav-glass .logo-mark { box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 50%, transparent), inset 0 1px 0 rgba(255, 255, 255, .4); border-width: 1px; }
+.logo-tag { border: 1px solid rgba(23, 19, 14, .25); }
+.nav-glass .logo-tag { border-width: 1px; }
+.step::before { border: 1px solid rgba(23, 19, 14, .2); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+.card::before {
+  background: color-mix(in srgb, var(--hi) 70%, transparent); border: 1px solid var(--glass-line);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.feat-tag { border: 1px solid rgba(23, 19, 14, .2); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+.badge { background: var(--glass-bg); border: 1px solid var(--glass-line); box-shadow: var(--glass-hi); }
+.count { border: 1px solid rgba(23, 19, 14, .2); }
+.tdue { border: 1px solid rgba(23, 19, 14, .2); }
+.tdue.none { border: 1px dashed var(--glass-line); }
+footer, .auth-foot { border-color: var(--glass-line); }
+.auth-foot { border-top-style: solid; border-top-width: 1px; }
+.phone .bar, .poster-note { border-bottom-width: 1px; }
+.poster-note { border-top: 1px solid var(--glass-line); }
+
+/* --- checklist rows --- */
+.checklist li {
+  background: color-mix(in srgb, var(--glass-bg) 80%, transparent);
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-hi);
+}
+.checklist li:hover { transform: translateY(-4px); box-shadow: var(--glass-shadow), var(--glass-hi); }
+
+/* --- dashboard hero: tinted glass instead of the solid gradient block --- */
+.dash-hero {
+  background:
+    linear-gradient(135deg,
+      color-mix(in srgb, var(--accent) 62%, transparent) 0%,
+      color-mix(in srgb, #3a22b8 42%, transparent) 60%,
+      color-mix(in srgb, var(--accent-2) 22%, transparent) 100%);
+  border: 1px solid rgba(255, 255, 255, .28);
+  box-shadow: 0 22px 60px rgba(40, 20, 120, .35), inset 0 1px 0 rgba(255, 255, 255, .35);
+  -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+}
+.dash-hero .kicker { border: 1px solid rgba(23, 19, 14, .2); }
+
+/* --- the kicker pill on the landing hero --- */
+.kicker { -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+
+/* --- no blur where the browser can't do it: fall back to a more solid fill --- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .phone, .step, .card, .panel, .checklist li, .btn:not(.primary), .bubble.bot, .chip {
+    background: var(--card);
+  }
+}
+
+/* =====================================================================
+   Polish pass: nav logo colour, header layout on phones, wrapping
+   ===================================================================== */
+.nav a.logo { color: var(--ink); padding-bottom: 0; }
+.nav a.logo::after { display: none; }
+.logo, .logo-word, .btn.small, .badge, .chip { white-space: nowrap; }
+footer { border-top-width: 1px; }
+
+@media (max-width: 900px) {
+  header.top.top-dash { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .top-dash .nav, .top-dash .theme-btn { grid-column: auto; justify-self: auto; }
+}
+@media (max-width: 560px) {
+  .wrap { padding-right: 18px; }
+  .logo { gap: 8px; }
+  .logo-mark { width: 34px; height: 34px; border-radius: 11px; }
+  .logo-mark svg { width: 17px; height: 17px; }
+  .logo-word { font-size: 21px; }
+  .top-right { gap: 8px; }
+  .top .btn.small { padding: 8px 13px; font-size: 13.5px; }
+  .theme-btn { padding: 8px 12px; }
+  .nav-glass { padding: 6px 16px 6px 8px; }
+  .dash-hero { padding: 26px 20px; }
+  .hero-actions { gap: 10px; }
+  .hero-actions .btn { flex: 1 1 0; white-space: nowrap; padding: 14px 12px; font-size: 16px; }
+}
+
+/* =====================================================================
+   Hero sizing (wide display font), school-account note
+   ===================================================================== */
+.hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 40px; }
+.hero h1 { font-size: clamp(34px, 4.2vw, 54px); line-height: 1.04; overflow-wrap: anywhere; }
+.dash-hero h1 { font-size: clamp(34px, 4.2vw, 54px); overflow-wrap: anywhere; }
+.hero p.lead { font-size: clamp(17px, 1.5vw, 20px); }
+@media (max-width: 1000px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .phone { margin: 0 auto; }
+}
+@media (max-width: 560px) {
+  .hero h1, .dash-hero h1 { font-size: clamp(32px, 9.6vw, 42px); }
+}
+.domain-note {
+  margin: -4px 0 18px; font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.5;
+}
+.domain-note b { color: var(--ink); }
+.err {
+  background: color-mix(in srgb, var(--accent-2) 16%, var(--glass-bg));
+  color: var(--ink); border: 1px solid color-mix(in srgb, var(--accent-2) 55%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  text-align: left; font-size: 15px;
 }
