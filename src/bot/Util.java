@@ -49,7 +49,6 @@ final class Util {
 
     static String urlEnc(String s) { return URLEncoder.encode(s == null ? "" : s, StandardCharsets.UTF_8); }
 
-    /** Small helper: map("a", 1, "b", 2) -> {a:1, b:2} */
     static Map<String, Object> map(Object... kv) {
         Map<String, Object> m = new LinkedHashMap<>();
         for (int i = 0; i + 1 < kv.length; i += 2) m.put(String.valueOf(kv[i]), kv[i + 1]);
@@ -60,8 +59,6 @@ final class Util {
         if (a == null || b == null) return false;
         return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
-
-    // ---------- signing (login cookie, webhook signature) ----------
 
     static String hmacHex(String key, byte[] data) {
         try {
@@ -77,7 +74,6 @@ final class Util {
         return value + "." + hmacHex(Config.SESSION_SECRET, value.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Returns the original value if the signature is valid, otherwise null. */
     static String unsign(String signed) {
         if (signed == null) return null;
         int dot = signed.lastIndexOf('.');
@@ -85,8 +81,6 @@ final class Util {
         String value = signed.substring(0, dot);
         return safeEquals(sign(value), signed) ? value : null;
     }
-
-    // ---------- encrypt Google refresh tokens ----------
 
     private static SecretKeySpec key() throws Exception {
         byte[] k = MessageDigest.getInstance("SHA-256").digest(Config.SESSION_SECRET.getBytes(StandardCharsets.UTF_8));

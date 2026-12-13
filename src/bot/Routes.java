@@ -8,11 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Login pages, dashboard API, and the Messenger webhook. */
 final class Routes {
     private Routes() {}
-
-    // ---------------- Google sign-in ----------------
 
     static void googleLogin(HttpExchange x) throws IOException {
         String state = Util.rand(16);
@@ -40,8 +37,6 @@ final class Routes {
         }
     }
 
-    // ---------------- Facebook sign-in ----------------
-
     static void facebookLogin(HttpExchange x) throws IOException {
         if (Web.current(x) == null) { Web.redirect(x, "/"); return; }
         String state = Util.rand(16);
@@ -68,15 +63,12 @@ final class Routes {
         }
     }
 
-    // "Open Messenger" button -> m.me link with the student's private token
     static void goMessenger(HttpExchange x) throws IOException {
         Store.Student s = Web.current(x);
         if (s == null) { Web.redirect(x, "/"); return; }
         if (s.fbId == null) { Web.redirect(x, "/dashboard.html?error=need_facebook"); return; }
         Web.redirect(x, "https://m.me/" + Config.FB_PAGE + "?ref=" + s.linkToken);
     }
-
-    // ---------------- dashboard API ----------------
 
     static void me(HttpExchange x) throws IOException {
         Store.Student s = Web.current(x);
@@ -110,8 +102,6 @@ final class Routes {
         Web.json(x, 200, Util.map("ok", true));
     }
 
-    // ---------------- Messenger webhook ----------------
-
     static void webhookVerify(HttpExchange x, Map<String, String> q) throws IOException {
         if ("subscribe".equals(q.get("hub.mode")) && Util.safeEquals(Config.VERIFY_TOKEN, q.get("hub.verify_token"))) {
             Web.text(x, 200, q.getOrDefault("hub.challenge", ""));
@@ -127,7 +117,7 @@ final class Routes {
             String expected = "sha256=" + Util.hmacHex(Config.FB_APP_SECRET, raw);
             if (!Util.safeEquals(expected, sig)) { Web.text(x, 403, "Bad signature"); return; }
         }
-        Web.text(x, 200, "OK");                                // answer fast, work afterwards
+        Web.text(x, 200, "OK");
         String body = new String(raw, StandardCharsets.UTF_8);
         Thread.startVirtualThread(() -> {
             Map<String, Object> root = Json.parseObject(body);
@@ -143,8 +133,6 @@ final class Routes {
             }
         });
     }
-
-    // ---------------- cron trigger for the pinger ----------------
 
     static void cron(HttpExchange x, Map<String, String> q) throws IOException {
         if (Config.CRON_SECRET.isEmpty() || !Util.safeEquals(Config.CRON_SECRET, q.get("key"))) {

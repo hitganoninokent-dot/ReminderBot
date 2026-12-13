@@ -10,7 +10,6 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Small wrapper around Java's built-in HTTP client. */
 final class Http {
     private Http() {}
 
@@ -22,7 +21,6 @@ final class Http {
         Map<String, Object> json() { return Json.parseObject(body); }
     }
 
-    /** headers = name, value, name, value ... */
     static Resp get(String url, String... headers) {
         return send(HttpRequest.newBuilder(URI.create(url)).GET(), headers);
     }
@@ -60,7 +58,6 @@ final class Http {
         }
     }
 
-    /** Parses "a=1&b=2" into a map (URL-decoded). */
     static Map<String, String> query(String raw) {
         Map<String, String> m = new LinkedHashMap<>();
         if (raw == null || raw.isEmpty()) return m;

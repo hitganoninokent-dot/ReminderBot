@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** The "talker". Priority: free OpenAI-style provider (Groq etc.) > Gemini > Claude. Classroom decides what is pending. */
 final class Ai {
     private Ai() {}
 
@@ -22,7 +21,6 @@ final class Ai {
     private static boolean useLlm() { return !Config.LLM_API_KEY.isBlank(); }
     private static boolean useGemini() { return !useLlm() && !Config.GEMINI_API_KEY.isBlank(); }
 
-    /** True if any AI key is configured. */
     static boolean enabled() {
         return useLlm() || !Config.GEMINI_API_KEY.isBlank() || !Config.ANTHROPIC_API_KEY.isBlank();
     }
@@ -50,8 +48,6 @@ final class Ai {
                 + "- Be kind and supportive. If the student seems stressed, encourage them.";
     }
 
-    // ---------------- Free OpenAI-style provider (Groq, Cerebras, OpenRouter, Mistral...) ----------------
-
     private static String llm(String system, List<Object> history) {
         List<Object> messages = new ArrayList<>();
         messages.add(Util.map("role", "system", "content", system));
@@ -77,8 +73,6 @@ final class Ai {
         String t = llm(system(s, tasks), history);
         return t.isBlank() ? "Okay!" : t;
     }
-
-    // ---------------- Gemini (optional) ----------------
 
     private static String gemini(String system, List<Object> contents) {
         Map<String, Object> body = Util.map(
@@ -110,8 +104,6 @@ final class Ai {
         String t = gemini(system(s, tasks), contents);
         return t.isBlank() ? "Okay!" : t;
     }
-
-    // ---------------- Claude (optional, paid) ----------------
 
     private static Map<String, Object> call(String system, List<Object> messages, boolean withTools) {
         Map<String, Object> body = Util.map("model", Config.AI_MODEL, "max_tokens", 500,
@@ -149,7 +141,6 @@ final class Ai {
         return "Unknown tool.";
     }
 
-    /** Normal chat reply, with memory. The student's new message must already be saved. */
     static String reply(Store.Student s, List<Task> tasks) {
         if (useLlm()) return llmReply(s, tasks);
         if (useGemini()) return geminiReply(s, tasks);
@@ -176,7 +167,6 @@ final class Ai {
         return "Okay!";
     }
 
-    /** One-off message (welcome / reminder). Falls back to plain text if no AI is set or it fails. */
     static String write(Store.Student s, List<Task> tasks, String instruction, String fallback) {
         if (!enabled()) return fallback;
         try {

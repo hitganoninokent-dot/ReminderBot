@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Handles everything Messenger sends to /webhook. Every chat message is answered by the AI. */
 final class Chat {
     private Chat() {}
 
@@ -18,14 +17,13 @@ final class Chat {
         if (Boolean.TRUE.equals(msg.get("is_echo"))) return;
 
         String mid = Json.str(msg, "mid");
-        if (mid != null) {                                   // ignore Facebook retries
+        if (mid != null) {
             if (!SEEN.add(mid)) return;
             if (SEEN.size() > 2000) SEEN.clear();
         }
 
         Map<String, Object> postback = Json.asObject(ev.get("postback"));
 
-        // 1) Linking: website button -> m.me/PAGE?ref=TOKEN -> Get Started
         String ref = Json.str(Json.asObject(postback.get("referral")), "ref");
         if (ref == null) ref = Json.str(Json.asObject(ev.get("referral")), "ref");
         System.out.println("[Chat] event=" + ev.keySet() + " ref=" + (ref != null ? "yes" : "no")
@@ -38,7 +36,6 @@ final class Chat {
             }
         }
 
-        // 1b) Backup linking: the student types the code shown on the dashboard
         String typed = Json.str(msg, "text");
         if (typed != null && Store.byPsid(psid) == null) {
             Store.Student s = Store.byLink(typed.trim().replaceFirst("(?i)^link\\s+", ""));
@@ -55,7 +52,6 @@ final class Chat {
             return;
         }
 
-        // 2) Buttons and messages
         String text = Json.str(msg, "text");
         String payload = Json.str(Json.asObject(msg.get("quick_reply")), "payload");
         if (payload == null) payload = Json.str(postback, "payload");
@@ -63,7 +59,7 @@ final class Chat {
         if ("SNOOZE_3H".equals(payload)) {
             s.snoozedUntil = System.currentTimeMillis() + 3 * 3600_000L;
             Store.save();
-            Facebook.send(psid, "Okay, I'll remind you again in 3 hours \u23F0", "RESPONSE", true);
+            Facebook.send(psid, "Okay, I'll remind you again in 3 hours ⏰", "RESPONSE", true);
             return;
         }
         if ("STOP".equals(payload)) {
@@ -76,7 +72,6 @@ final class Chat {
         if ("GET_STARTED".equals(payload) && text == null) text = "Hi!";
         if (text == null || text.isBlank()) return;
 
-        // Testing helper: send "reset" to see the first-time welcome again
         if ("reset".equalsIgnoreCase(text.trim())) {
             s.welcomed = false;
             welcome(s);
@@ -85,7 +80,7 @@ final class Chat {
 
         Facebook.typing(psid);
         try {
-            if (reminderCommand(s, psid, text)) return;        // reminders on/off commands
+            if (reminderCommand(s, psid, text)) return;
 
             if (!Ai.enabled()) {
                 Facebook.send(psid, "My chat brain isn't set up yet. Please ask the admin to add the AI key \uD83D\uDE4F", "RESPONSE", false);
@@ -121,14 +116,11 @@ final class Chat {
         }
     }
 
-    // ---------- helpers ----------
-
     private static boolean has(String t, String... words) {
         for (String w : words) if (t.contains(w)) return true;
         return false;
     }
 
-    /** "turn off reminders" / "turn on reminders" commands. Returns true if handled. */
     private static boolean reminderCommand(Store.Student s, String psid, String text) {
         String t = text.toLowerCase();
         if (has(t, "turn off reminder", "stop reminder", "pause reminder", "no more reminder", "disable reminder")) {
@@ -147,7 +139,6 @@ final class Chat {
         return false;
     }
 
-    /** Links this Messenger chat to the student and greets them. */
     private static void connect(Store.Student s, String psid) {
         Store.linkPsid(s, psid);
         Facebook.typing(psid);

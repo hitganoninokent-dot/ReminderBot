@@ -7,7 +7,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Google sign-in + Google Classroom (read only). */
 final class Google {
     private Google() {}
 
@@ -24,8 +23,6 @@ final class Google {
 
     private record Cached(long at, List<Task> tasks) {}
     private static final Map<String, Cached> CACHE = new ConcurrentHashMap<>();
-
-    // ---------- sign-in ----------
 
     static String authUrl(String state) {
         return "https://accounts.google.com/o/oauth2/v2/auth"
@@ -53,7 +50,6 @@ final class Google {
         return r.json();
     }
 
-    /** Gets a fresh access token from the saved refresh token. */
     private static String accessToken(Store.Student s) {
         Http.Resp r = Http.postForm("https://oauth2.googleapis.com/token", Map.of(
                 "client_id", Config.GOOGLE_CLIENT_ID,
@@ -78,12 +74,6 @@ final class Google {
         return r.json();
     }
 
-    // ---------- Classroom ----------
-
-    /**
-     * Returns only work that is NOT done yet, soonest first.
-     * Done = TURNED_IN or RETURNED. Everything else (NEW, CREATED, RECLAIMED_BY_STUDENT) is pending.
-     */
     static List<Task> pending(Store.Student s) {
         Cached c = CACHE.get(s.id);
         if (c != null && System.currentTimeMillis() - c.at() < 45_000) return c.tasks();
@@ -114,12 +104,12 @@ final class Google {
                 Map<String, Object> d = Json.asObject(w.get("dueDate"));
                 if (!d.isEmpty()) {
                     Map<String, Object> t = Json.asObject(w.get("dueTime"));
-                    int hh = t.isEmpty() ? 15 : (int) Json.num(t, "hours", 0);     // no time set = about 11:59 PM Manila
+                    int hh = t.isEmpty() ? 15 : (int) Json.num(t, "hours", 0);
                     int mm = t.isEmpty() ? 59 : (int) Json.num(t, "minutes", 0);
                     due = LocalDateTime.of((int) Json.num(d, "year", 1970), (int) Json.num(d, "month", 1),
                             (int) Json.num(d, "day", 1), hh, mm).toInstant(ZoneOffset.UTC);
                 }
-                if (due != null && due.isBefore(Instant.now().minus(14, ChronoUnit.DAYS))) continue; // very old
+                if (due != null && due.isBefore(Instant.now().minus(14, ChronoUnit.DAYS))) continue;
                 out.add(new Task(id, Json.str(course, "name"), Json.str(w, "title"), due, Json.str(w, "alternateLink")));
             }
         }

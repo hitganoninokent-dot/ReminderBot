@@ -8,7 +8,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Checks every 15 minutes and sends each reminder once: 24h before, 3h before, and just overdue. */
 final class Reminders {
     private Reminders() {}
 
@@ -30,7 +29,7 @@ final class Reminders {
         if (!RUNNING.compareAndSet(false, true)) return;
         try {
             int hour = ZonedDateTime.now(Util.MANILA).getHour();
-            if (hour >= 22 || hour < 7) return;               // quiet hours: 10 PM - 7 AM Manila
+            if (hour >= 22 || hour < 7) return;
             for (Store.Student s : Store.all()) {
                 if (s.psid == null || !s.remindersEnabled || s.needsRelogin
                         || s.snoozedUntil > System.currentTimeMillis()) continue;
@@ -46,7 +45,7 @@ final class Reminders {
     }
 
     private static void remind(Store.Student s) {
-        List<Task> tasks = Google.pending(s);                 // done work is already filtered out here
+        List<Task> tasks = Google.pending(s);
         long now = System.currentTimeMillis();
         List<Task> chosen = new ArrayList<>();
         List<String> keys = new ArrayList<>();
@@ -70,7 +69,7 @@ final class Reminders {
                         + "Encourage them without nagging.",
                 "Hey " + Util.firstName(s.name) + "! Reminder \uD83D\uDCCC\n" + lines);
 
-        Facebook.send(s.psid, text, "UPDATE", true);          // throws if Messenger blocks it (24h window)
+        Facebook.send(s.psid, text, "UPDATE", true);
         Store.addMsg(s.id, "assistant", text);
         for (String k : keys) Store.markSent(k);
         System.out.println("[Reminder] sent to " + s.name + " (" + chosen.size() + " task(s))");

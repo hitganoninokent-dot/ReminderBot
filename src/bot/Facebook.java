@@ -3,7 +3,6 @@ package bot;
 import java.util.List;
 import java.util.Map;
 
-/** Facebook login (identity) + Messenger Send API. */
 final class Facebook {
     private Facebook() {}
 
@@ -13,10 +12,8 @@ final class Facebook {
 
     static final List<Object> QUICK = List.of(
             qr("What's due? \uD83D\uDCDA", "WHATS_DUE"),
-            qr("Remind me later \u23F0", "SNOOZE_3H"),
+            qr("Remind me later ⏰", "SNOOZE_3H"),
             qr("Stop reminders \uD83D\uDED1", "STOP"));
-
-    // ---------- login ----------
 
     static String loginUrl(String state) {
         String base = "https://www.facebook.com/v21.0/dialog/oauth"
@@ -24,13 +21,11 @@ final class Facebook {
                 + "&redirect_uri=" + Util.urlEnc(Config.BASE_URL + "/auth/facebook/callback")
                 + "&state=" + Util.urlEnc(state);
         if (!Config.FB_CONFIG_ID.isBlank()) {
-            // Facebook Login for Business: uses a Configuration ID instead of scope
             return base
                     + "&config_id=" + Util.urlEnc(Config.FB_CONFIG_ID)
                     + "&response_type=code"
                     + "&override_default_response_type=true";
         }
-        // Regular Facebook Login
         return base + "&scope=public_profile";
     }
 
@@ -51,14 +46,11 @@ final class Facebook {
         return r.json();
     }
 
-    // ---------- Messenger ----------
-
     private static Http.Resp post(String path, Map<String, Object> body) {
         return Http.postJson(Config.GRAPH + path + "?access_token=" + Util.urlEnc(Config.PAGE_ACCESS_TOKEN),
                 Json.stringify(body));
     }
 
-    /** type = RESPONSE (answering within 24h) or UPDATE (reminders). Throws if Facebook refuses. */
     static void send(String psid, String text, String type, boolean quick) {
         Map<String, Object> msg = Util.map("text", text.length() > 1900 ? text.substring(0, 1900) : text);
         if (quick) msg.put("quick_replies", QUICK);
@@ -73,7 +65,6 @@ final class Facebook {
         } catch (Exception ignored) { }
     }
 
-    /** Subscribes the Page to webhook events, then sets the Get Started button + greeting. Runs at startup. */
     static void setupProfile() {
         try {
             Http.Resp sub = Http.postJson(Config.GRAPH + "/me/subscribed_apps"

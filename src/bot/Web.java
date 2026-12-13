@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Small helpers for answering web requests. */
 final class Web {
     private Web() {}
 
@@ -50,7 +49,6 @@ final class Web {
                 + "; HttpOnly; SameSite=Lax" + (Config.SECURE ? "; Secure" : ""));
     }
 
-    /** The logged-in student (from the signed cookie), or null. */
     static Store.Student current(HttpExchange x) {
         return Store.byId(Util.unsign(cookie(x, "rb")));
     }
@@ -66,10 +64,10 @@ final class Web {
         String n = f.getFileName().toString().toLowerCase();
         String type = n.endsWith(".html") ? "text/html; charset=utf-8"
                 : n.endsWith(".css") ? "text/css; charset=utf-8"
-                : n.endsWith(".js") ? "application/javascript; charset=utf-8"
-                : n.endsWith(".png") ? "image/png"
-                : n.endsWith(".svg") ? "image/svg+xml"
-                : n.endsWith(".ico") ? "image/x-icon" : "application/octet-stream";
+                  : n.endsWith(".js") ? "application/javascript; charset=utf-8"
+                    : n.endsWith(".png") ? "image/png"
+                      : n.endsWith(".svg") ? "image/svg+xml"
+                        : n.endsWith(".ico") ? "image/x-icon" : "application/octet-stream";
         send(x, 200, type, Files.readAllBytes(f));
     }
 }

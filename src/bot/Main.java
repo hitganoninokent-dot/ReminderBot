@@ -7,7 +7,6 @@ import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.Executors;
 
-/** Start here. Run with: java -cp out bot.Main */
 public final class Main {
     private Main() {}
 

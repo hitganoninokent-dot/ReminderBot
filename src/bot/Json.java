@@ -5,10 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Tiny JSON reader/writer so the project needs no external libraries.
- * parse() returns Map / List / String / Long / Double / Boolean / null.
- */
 final class Json {
     private final String s;
     private int i = 0;
@@ -16,8 +12,6 @@ final class Json {
     private Json(String s) {
         this.s = s;
     }
-
-    // ---------- Reading ----------
 
     static Object parse(String text) {
         if (text == null) return null;
@@ -30,7 +24,6 @@ final class Json {
         return v;
     }
 
-    /** Parses and returns an object, or an empty map when the text is not a JSON object. */
     static Map<String, Object> parseObject(String text) {
         try {
             return asObject(parse(text));
@@ -76,7 +69,7 @@ final class Json {
 
     private Map<String, Object> object() {
         Map<String, Object> map = new LinkedHashMap<>();
-        i++; // {
+        i++;
         skipWs();
         if (peek() == '}') { i++; return map; }
         while (true) {
@@ -96,7 +89,7 @@ final class Json {
 
     private List<Object> array() {
         List<Object> list = new ArrayList<>();
-        i++; // [
+        i++;
         skipWs();
         if (peek() == ']') { i++; return list; }
         while (true) {
@@ -164,8 +157,6 @@ final class Json {
     private IllegalArgumentException error(String msg) {
         return new IllegalArgumentException("JSON error at " + i + ": " + msg);
     }
-
-    // ---------- Writing ----------
 
     static String stringify(Object o) {
         StringBuilder sb = new StringBuilder();

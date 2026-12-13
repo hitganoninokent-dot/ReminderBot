@@ -7,23 +7,18 @@ import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Keeps all data in memory and saves it as ONE JSON document:
- *   - to Supabase (free Postgres, via its web API) when SUPABASE_URL + SUPABASE_KEY are set
- *   - otherwise to the file data.json (Render free plan erases it on every redeploy)
- */
 final class Store {
     private Store() {}
 
     static final class Student {
-        String id;                // Google account id
+        String id;
         String email, name;
-        String refreshTokenEnc;   // encrypted Google refresh token
+        String refreshTokenEnc;
         String fbId, fbName;
-        String psid;              // Messenger id (set after "Get Started")
-        String linkToken;         // secret used in the m.me link
+        String psid;
+        String linkToken;
         boolean remindersEnabled = true, needsRelogin, welcomed;
-        long snoozedUntil;        // epoch millis
+        long snoozedUntil;
 
         Map<String, Object> toMap() {
             return Util.map("id", id, "email", email, "name", name, "refreshTokenEnc", refreshTokenEnc,
@@ -51,8 +46,8 @@ final class Store {
     }
 
     private static final Map<String, Student> students = new LinkedHashMap<>();
-    private static final Map<String, Long> sent = new HashMap<>();            // reminders already sent
-    private static final Map<String, List<String[]>> history = new HashMap<>(); // chat memory
+    private static final Map<String, Long> sent = new HashMap<>();
+    private static final Map<String, List<String[]>> history = new HashMap<>();
     private static boolean dirty = false;
 
     private static final ExecutorService SAVER = Executors.newSingleThreadExecutor(r -> {
@@ -60,8 +55,6 @@ final class Store {
         t.setDaemon(true);
         return t;
     });
-
-    // ---------------- students ----------------
 
     static synchronized Student upsertGoogle(String googleId, String email, String name, String refreshEnc) {
         Student s = students.get(googleId);
@@ -101,8 +94,6 @@ final class Store {
         save();
     }
 
-    // ---------------- chat memory ----------------
-
     static synchronized void addMsg(String studentId, String role, String content) {
         List<String[]> l = history.computeIfAbsent(studentId, k -> new ArrayList<>());
         l.add(new String[]{role, content});
@@ -110,7 +101,6 @@ final class Store {
         save();
     }
 
-    /** Last messages, with same-role neighbours merged and starting with a "user" message. */
     static synchronized List<String[]> history(String studentId, int limit) {
         List<String[]> l = history.getOrDefault(studentId, List.of());
         List<String[]> out = new ArrayList<>();
@@ -126,8 +116,6 @@ final class Store {
         return out;
     }
 
-    // ---------------- reminder log ----------------
-
     static synchronized boolean wasSent(String key) { return sent.containsKey(key); }
 
     static synchronized void markSent(String key) {
@@ -136,8 +124,6 @@ final class Store {
         sent.values().removeIf(t -> t < cutoff);
         save();
     }
-
-    // ---------------- saving / loading ----------------
 
     static void save() {
         synchronized (Store.class) { dirty = true; }
@@ -174,7 +160,6 @@ final class Store {
     private static boolean useSupabase() { return !Config.SUPABASE_URL.isEmpty() && !Config.SUPABASE_KEY.isEmpty(); }
 
     private static String[] sbHeaders() {
-        // Old-style keys are JWTs (contain dots) and also need the Authorization header.
         if (Config.SUPABASE_KEY.contains("."))
             return new String[]{"apikey", Config.SUPABASE_KEY, "Authorization", "Bearer " + Config.SUPABASE_KEY};
         return new String[]{"apikey", Config.SUPABASE_KEY};
@@ -194,7 +179,6 @@ final class Store {
         }
     }
 
-    /** Called once at startup. */
     static void init() {
         String text = null;
         try {
